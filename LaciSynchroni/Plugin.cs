@@ -255,7 +255,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped((s) => new UiService(s.GetRequiredService<ILogger<UiService>>(), pluginInterface.UiBuilder, s.GetRequiredService<SyncConfigService>(),
                 s.GetRequiredService<WindowSystem>(), s.GetServices<WindowMediatorSubscriberBase>(),
                 s.GetRequiredService<UiFactory>(),
-                s.GetRequiredService<FileDialogManager>(), s.GetRequiredService<SyncMediator>()));
+                s.GetRequiredService<FileDialogManager>(), s.GetRequiredService<SyncMediator>(), s.GetRequiredService<VisibleUserDataDistributor>()));
             collection.AddScoped((s) => new CommandManagerService(commandManager, s.GetRequiredService<PerformanceCollectorService>(),
                 s.GetRequiredService<ServerConfigurationManager>(), s.GetRequiredService<CacheMonitor>(), s.GetRequiredService<ApiController>(),
                 s.GetRequiredService<SyncMediator>(), s.GetRequiredService<SyncConfigService>()));

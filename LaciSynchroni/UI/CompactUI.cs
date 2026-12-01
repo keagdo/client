@@ -49,6 +49,9 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly UiSharedService _uiSharedService;
     private readonly CharacterAnalyzer _characterAnalyzer;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
+    private readonly VisibleUserDataDistributor _userDataDistributor;
+    /// <summary>Light blue shared by the freeze button and the screen vignette.</summary>
+    public static readonly Vector4 FreezeColor = new(0.55f, 0.85f, 1f, 1f);
     private Dictionary<ObjectKind, Dictionary<string, CharacterAnalyzer.FileDataEntry>>? _cachedAnalysis;
     private bool _hasUpdate = false;
     private List<IDrawFolder> _drawFolders;
@@ -67,9 +70,10 @@ public class CompactUi : WindowMediatorSubscriberBase
         ServerConfigurationManager serverConfigManager, SyncMediator mediator, FileUploadManager fileTransferManager,
         TagHandler tagHandler, DrawEntityFactory drawEntityFactory, SelectTagForPairUi selectTagForPairUi, SelectPairForTagUi selectPairForTagUi,
         PerformanceCollectorService performanceCollectorService, IpcManager ipcManager, CharacterAnalyzer characterAnalyzer, PlayerPerformanceConfigService playerPerformanceConfigService,
-        LocalHttpServer httpServer)
+        LocalHttpServer httpServer, VisibleUserDataDistributor userDataDistributor)
         : base(logger, mediator, "###LaciSynchroniMainUI", performanceCollectorService)
     {
+        _userDataDistributor = userDataDistributor;
         _uiSharedService = uiShared;
         _configService = configService;
         _apiController = apiController;
@@ -364,12 +368,22 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         var icon = FontAwesomeIcon.Satellite;
         var iconSize = _uiSharedService.GetIconSize(icon);
+        var freezeIconSize = _uiSharedService.GetIconSize(FontAwesomeIcon.Snowflake);
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetWindowContentRegionMax().X - iconSize.X - freezeIconSize.X - ImGui.GetStyle().FramePadding.X * 2 - ImGui.GetStyle().ItemSpacing.X * 2);
+        using (ImRaii.PushColor(ImGuiCol.Text, FreezeColor, _userDataDistributor.IsFrozen))
+        {
+            if (_uiSharedService.IconButton(FontAwesomeIcon.Snowflake))
+                Mediator.Publish(new SyncFreezeMessage());
+        }
+        UiSharedService.AttachToolTip(_userDataDistributor.IsFrozen ? "Unfreeze outgoing data" : "Freeze outgoing data");
         ImGui.SameLine();
         ImGui.SetCursorPosX(ImGui.GetWindowContentRegionMax().X - iconSize.X - ImGui.GetStyle().ItemSpacing.X);
         if (_uiSharedService.IconButton(icon))
         {
             ToggleMultiServerSelect();
         }
+        UiSharedService.AttachToolTip("Click to manage service connections");
         
 
         var rectMax = new Vector2(ImGui.GetWindowContentRegionMax().X, ImGui.GetCursorPosY()) + ImGui.GetWindowPos();
@@ -420,7 +434,8 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawServerStatusTooltipAndToggle(Vector2 rectMin, Vector2 rectMax)
     {
-        if (!ImGui.IsMouseHoveringRect(rectMin, rectMax))
+        // Buttons in this row (freeze, satellite) handle their own hover and click.
+        if (!ImGui.IsMouseHoveringRect(rectMin, rectMax) || ImGui.IsAnyItemHovered())
             return;
 
         if (ImGui.IsWindowHovered())

@@ -15,6 +15,7 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
     private readonly FileUploadManager _fileTransferManager;
     private readonly PairManager _pairManager;
     private CharacterData? _lastCreatedData;
+    private CharacterData? _dataCreatedWhileFrozen;
     private CharacterData? _uploadingCharacterData = null;
     private readonly List<ServerBasedUserKey> _previouslyVisiblePlayers = [];
     private Task<CharacterData>? _fileUploadTask = null;
@@ -33,16 +34,24 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
         Mediator.Subscribe<DelayedFrameworkUpdateMessage>(this, (_) => FrameworkOnUpdate());
         Mediator.Subscribe<CharacterDataCreatedMessage>(this, (msg) =>
         {
-            var newData = msg.CharacterData;
-            if (_lastCreatedData == null || (!string.Equals(newData.DataHash.Value, _lastCreatedData.DataHash.Value, StringComparison.Ordinal)))
+            if (IsFrozen)
             {
-                _lastCreatedData = newData;
-                Logger.LogTrace("Storing new data hash {hash}", newData.DataHash.Value);
-                PushToAllVisibleUsers(forced: true);
+                // Pairs (including newly visible ones) keep getting the frozen data; the latest is applied on unfreeze.
+                _dataCreatedWhileFrozen = msg.CharacterData;
+                return;
             }
-            else
+            StoreAndPush(msg.CharacterData);
+        });
+        Mediator.Subscribe<SyncFreezeMessage>(this, (msg) =>
+        {
+            var frozen = msg.Frozen ?? !IsFrozen;
+            if (frozen == IsFrozen) return;
+            IsFrozen = frozen;
+            Logger.LogInformation("Sync freeze: {frozen}", frozen);
+            if (!frozen && _dataCreatedWhileFrozen != null)
             {
-                Logger.LogTrace("Data hash {hash} equal to stored data", newData.DataHash.Value);
+                StoreAndPush(_dataCreatedWhileFrozen);
+                _dataCreatedWhileFrozen = null;
             }
         });
 
@@ -51,6 +60,23 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
         {
             _previouslyVisiblePlayers.RemoveAll(key => key.ServerIndex == msg.ServerIndex);
         });
+    }
+
+    /// <summary>In memory only, so every session starts unfrozen.</summary>
+    public bool IsFrozen { get; private set; }
+
+    private void StoreAndPush(CharacterData newData)
+    {
+        if (_lastCreatedData == null || (!string.Equals(newData.DataHash.Value, _lastCreatedData.DataHash.Value, StringComparison.Ordinal)))
+        {
+            _lastCreatedData = newData;
+            Logger.LogTrace("Storing new data hash {hash}", newData.DataHash.Value);
+            PushToAllVisibleUsers(forced: true);
+        }
+        else
+        {
+            Logger.LogTrace("Data hash {hash} equal to stored data", newData.DataHash.Value);
+        }
     }
 
     protected override void Dispose(bool disposing)

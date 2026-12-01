@@ -44,7 +44,8 @@ public sealed class CommandManagerService : IDisposable
                           Environment.NewLine +
                           $"\t {CommandName} toggle on|off - Connects or disconnects all {PluginNameShort} servers respectively" +
                           Environment.NewLine +
-                          $"\t {CommandName} gpose - Opens the {PluginNameShort} Character Data Hub window" + Environment.NewLine +
+                          $"\t {CommandName} freeze [on|off] - Freezes your appearance for pairs (e.g. to try on outfits) until unfrozen" + Environment.NewLine +
+                          $"\t {CommandName} gpose -Opens the {PluginNameShort} Character Data Hub window" + Environment.NewLine +
                           $"\t {CommandName} analyze - Opens the {PluginNameShort} Character Data Analysis window" + Environment.NewLine +
                           $"\t {CommandName} settings - Opens the {PluginNameShort} Settings window"
         });
@@ -75,6 +76,13 @@ public sealed class CommandManagerService : IDisposable
         if (string.Equals(splitArgs[0], "toggle", StringComparison.OrdinalIgnoreCase))
         {
             HandleToggleCommand(splitArgs);
+        }
+        else if (string.Equals(splitArgs[0], "freeze", StringComparison.OrdinalIgnoreCase))
+        {
+            bool? frozen = splitArgs.Length > 1 && splitArgs[1].Equals("on", StringComparison.Ordinal) ? true
+                : splitArgs.Length > 1 && splitArgs[1].Equals("off", StringComparison.Ordinal) ? false
+                : null;
+            _mediator.Publish(new SyncFreezeMessage(frozen));
         }
         else if (string.Equals(splitArgs[0], "gpose", StringComparison.OrdinalIgnoreCase))
         {

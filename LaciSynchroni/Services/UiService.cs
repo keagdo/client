@@ -1,4 +1,7 @@
-﻿using Dalamud.Interface;
+﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using LaciSynchroni.PlayerData.Pairs;
+using System.Numerics;
 using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Interface.Windowing;
 using LaciSynchroni.Services.Mediator;
@@ -18,14 +21,16 @@ public sealed class UiService : DisposableMediatorSubscriberBase
     private readonly SyncConfigService _syncConfigService;
     private readonly WindowSystem _windowSystem;
     private readonly UiFactory _uiFactory;
+    private readonly VisibleUserDataDistributor _userDataDistributor;
 
     public UiService(ILogger<UiService> logger, IUiBuilder uiBuilder,
         SyncConfigService syncConfigService, WindowSystem windowSystem,
         IEnumerable<WindowMediatorSubscriberBase> windows,
         UiFactory uiFactory, FileDialogManager fileDialogManager,
-        SyncMediator syncMediator) : base(logger, syncMediator)
+        SyncMediator syncMediator, VisibleUserDataDistributor userDataDistributor) : base(logger, syncMediator)
     {
         _logger = logger;
+        _userDataDistributor = userDataDistributor;
         _logger.LogTrace("Creating {type}", GetType().Name);
         _uiBuilder = uiBuilder;
         _syncConfigService = syncConfigService;
@@ -120,7 +125,25 @@ public sealed class UiService : DisposableMediatorSubscriberBase
 
     private void Draw()
     {
+        if (_userDataDistributor.IsFrozen) DrawFreezeVignette();
         _windowSystem.Draw();
         _fileDialogManager.Draw();
+    }
+
+    /// <summary>Light blue edges fading inward, under all windows, while sync is frozen.</summary>
+    private static void DrawFreezeVignette()
+    {
+        var viewport = ImGui.GetMainViewport();
+        var min = viewport.Pos;
+        var max = viewport.Pos + viewport.Size;
+        var depth = MathF.Min(viewport.Size.X, viewport.Size.Y) * 0.08f;
+        var edge = ImGui.GetColorU32(CompactUi.FreezeColor with { W = 0.3f });
+        var clear = ImGui.GetColorU32(CompactUi.FreezeColor with { W = 0f });
+        var drawList = ImGui.GetBackgroundDrawList();
+        // Colors are upper-left, upper-right, bottom-right, bottom-left.
+        drawList.AddRectFilledMultiColor(min, new Vector2(max.X, min.Y + depth), edge, edge, clear, clear);
+        drawList.AddRectFilledMultiColor(new Vector2(min.X, max.Y - depth), max, clear, clear, edge, edge);
+        drawList.AddRectFilledMultiColor(min, new Vector2(min.X + depth, max.Y), edge, clear, clear, edge);
+        drawList.AddRectFilledMultiColor(new Vector2(max.X - depth, min.Y), max, clear, edge, edge, clear);
     }
 }
