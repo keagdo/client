@@ -5,6 +5,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using LaciSynchroni.FileCache;
 using LaciSynchroni.Interop;
+using LaciSynchroni.Interop.CrashGuards;
 using LaciSynchroni.Interop.Ipc;
 using LaciSynchroni.PlayerData.Factories;
 using LaciSynchroni.PlayerData.Pairs;
@@ -42,7 +43,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commandManager, IDataManager gameData,
         IFramework framework, IObjectTable objectTable, IClientState clientState, ICondition condition, IChatGui chatGui,
         IGameGui gameGui, IDtrBar dtrBar, IPluginLog pluginLog, ITargetManager targetManager, INotificationManager notificationManager,
-        ITextureProvider textureProvider, IContextMenu contextMenu, IGameInteropProvider gameInteropProvider, IGameConfig gameConfig)
+        ITextureProvider textureProvider, IContextMenu contextMenu, IGameInteropProvider gameInteropProvider, IGameConfig gameConfig,
+        ISigScanner sigScanner)
     {
         var traceDir = Path.Join(pluginInterface.ConfigDirectory.FullName, "tracelog");
         if (!Directory.Exists(traceDir))
@@ -123,6 +125,13 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(s => new VfxSpawnManager(s.GetRequiredService<ILogger<VfxSpawnManager>>(),
                 gameInteropProvider, s.GetRequiredService<SyncMediator>()));
             collection.AddSingleton((s) => new BlockedCharacterHandler(s.GetRequiredService<ILogger<BlockedCharacterHandler>>(), gameInteropProvider));
+            collection.AddSingleton<CrashGuardNotifier>();
+            collection.AddSingleton(s => new AnimationBindGuard(s.GetRequiredService<ILogger<AnimationBindGuard>>(),
+                gameInteropProvider, s.GetRequiredService<CrashGuardNotifier>()));
+            collection.AddSingleton(s => new SkeletonMappingGuard(s.GetRequiredService<ILogger<SkeletonMappingGuard>>(),
+                gameInteropProvider, sigScanner, s.GetRequiredService<CrashGuardNotifier>()));
+            collection.AddSingleton(s => new SkeletonResourceGuard(s.GetRequiredService<ILogger<SkeletonResourceGuard>>(),
+                gameInteropProvider, sigScanner, s.GetRequiredService<CrashGuardNotifier>()));
             collection.AddSingleton((s) => new IpcProvider(s.GetRequiredService<ILogger<IpcProvider>>(),
                 pluginInterface,
                 s.GetRequiredService<CharaDataManager>(),
@@ -274,6 +283,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<DtrEntry>());
             collection.AddHostedService(p => p.GetRequiredService<EventAggregator>());
             collection.AddHostedService(p => p.GetRequiredService<IpcProvider>());
+            collection.AddHostedService(p => p.GetRequiredService<AnimationBindGuard>());
+            collection.AddHostedService(p => p.GetRequiredService<SkeletonMappingGuard>());
+            collection.AddHostedService(p => p.GetRequiredService<SkeletonResourceGuard>());
             collection.AddHostedService(p => p.GetRequiredService<LaciPlugin>());
         })
         .Build();
