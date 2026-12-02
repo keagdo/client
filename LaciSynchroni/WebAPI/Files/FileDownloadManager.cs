@@ -11,6 +11,7 @@ using LaciSynchroni.Utils;
 using LaciSynchroni.WebAPI.Files.Models;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -25,7 +26,8 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
     private readonly FileCacheManager _fileDbManager;
     private readonly ServerConfigurationManager _serverManager;
     private readonly FileTransferOrchestrator _orchestrator;
-    private readonly List<ThrottledStream> _activeDownloadStreams;
+    // Downloads add and remove streams from other threads while the speed limit is updated
+    private readonly ConcurrentDictionary<ThrottledStream, byte> _activeDownloadStreams;
 
     public FileDownloadManager(ILogger<FileDownloadManager> logger, SyncMediator mediator,
         FileTransferOrchestrator orchestrator,
@@ -36,14 +38,14 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
         _fileDbManager = fileCacheManager;
         _fileCompactor = fileCompactor;
         _serverManager = serverManager;
-        _activeDownloadStreams = [];
+        _activeDownloadStreams = new();
 
         Mediator.Subscribe<DownloadLimitChangedMessage>(this, (msg) =>
         {
-            if (!_activeDownloadStreams.Any()) return;
+            if (_activeDownloadStreams.IsEmpty) return;
             var newLimit = _orchestrator.DownloadLimitPerSlot();
             Logger.LogTrace("Setting new Download Speed Limit to {newLimit}", newLimit);
-            foreach (var stream in _activeDownloadStreams)
+            foreach (var stream in _activeDownloadStreams.Keys)
             {
                 stream.BandwidthLimit = newLimit;
             }
@@ -90,7 +92,7 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
     protected override void Dispose(bool disposing)
     {
         ClearDownload();
-        foreach (var stream in _activeDownloadStreams.ToList())
+        foreach (var stream in _activeDownloadStreams.Keys)
         {
             try
             {
@@ -181,7 +183,7 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
                 var limit = _orchestrator.DownloadLimitPerSlot();
                 Logger.LogTrace("Starting Download of {id} with a speed limit of {limit} to {tempPath}", requestId, limit, tempPath);
                 stream = new ThrottledStream(await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), limit);
-                _activeDownloadStreams.Add(stream);
+                _activeDownloadStreams.TryAdd(stream, 0);
                 while ((bytesRead = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -217,7 +219,7 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
         {
             if (stream != null)
             {
-                _activeDownloadStreams.Remove(stream);
+                _activeDownloadStreams.TryRemove(stream, out _);
                 await stream.DisposeAsync().ConfigureAwait(false);
             }
         }
@@ -457,12 +459,11 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
                 }
                 await DownloadFileThrottled(serverIndex,directDownload.DownloadUri, tempFilename, progress, munge, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException ex)
+            catch (OperationCanceledException)
             {
                 Logger.LogDebug("{Hash}: Detected cancellation of direct download, discarding file.", directDownload.Hash);
                 _orchestrator.ReleaseDownloadSlot();
                 File.Delete(tempFilename);
-                Logger.LogError(ex, "{Hash}: Error during direct download.", directDownload.Hash);
                 ClearDownload();
                 return;
             }
@@ -596,7 +597,7 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
                 var limit = _orchestrator.DownloadLimitPerSlot();
                 Logger.LogTrace("Starting Download with a speed limit of {Limit} to {TempPath}", limit, destinationFilename);
                 stream = new ThrottledStream(await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), limit);
-                _activeDownloadStreams.Add(stream);
+                _activeDownloadStreams.TryAdd(stream, 0);
 
                 while ((bytesRead = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
                 {
@@ -633,7 +634,7 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
         {
             if (stream != null)
             {
-                _activeDownloadStreams.Remove(stream);
+                _activeDownloadStreams.TryRemove(stream, out _);
                 await stream.DisposeAsync().ConfigureAwait(false);
             }
         }
