@@ -49,6 +49,7 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly UiSharedService _uiSharedService;
     private readonly CharacterAnalyzer _characterAnalyzer;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
+    private readonly IReadOnlyList<ICompactUiHeaderButton> _headerButtons;
     private Dictionary<ObjectKind, Dictionary<string, CharacterAnalyzer.FileDataEntry>>? _cachedAnalysis;
     private bool _hasUpdate = false;
     private List<IDrawFolder> _drawFolders;
@@ -67,10 +68,11 @@ public class CompactUi : WindowMediatorSubscriberBase
         ServerConfigurationManager serverConfigManager, SyncMediator mediator, FileUploadManager fileTransferManager,
         TagHandler tagHandler, DrawEntityFactory drawEntityFactory, SelectTagForPairUi selectTagForPairUi, SelectPairForTagUi selectPairForTagUi,
         PerformanceCollectorService performanceCollectorService, IpcManager ipcManager, CharacterAnalyzer characterAnalyzer, PlayerPerformanceConfigService playerPerformanceConfigService,
-        LocalHttpServer httpServer)
+        LocalHttpServer httpServer, IEnumerable<ICompactUiHeaderButton> headerButtons)
         : base(logger, mediator, "###LaciSynchroniMainUI", performanceCollectorService)
     {
         _uiSharedService = uiShared;
+        _headerButtons = headerButtons.ToList();
         _configService = configService;
         _apiController = apiController;
         _pairManager = pairManager;
@@ -364,6 +366,19 @@ public class CompactUi : WindowMediatorSubscriberBase
 
         var icon = FontAwesomeIcon.Satellite;
         var iconSize = _uiSharedService.GetIconSize(icon);
+        var buttonX = ImGui.GetWindowContentRegionMax().X - iconSize.X - ImGui.GetStyle().ItemSpacing.X;
+        foreach (var button in _headerButtons.Where(b => b.IsShown))
+        {
+            buttonX -= _uiSharedService.GetIconSize(button.Icon).X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetStyle().ItemSpacing.X;
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(buttonX);
+            using (ImRaii.PushColor(ImGuiCol.Text, button.Color ?? default, button.Color.HasValue))
+            {
+                if (_uiSharedService.IconButton(button.Icon))
+                    button.OnClick();
+            }
+            UiSharedService.AttachToolTip(button.Tooltip);
+        }
         ImGui.SameLine();
         ImGui.SetCursorPosX(ImGui.GetWindowContentRegionMax().X - iconSize.X - ImGui.GetStyle().ItemSpacing.X);
         if (_uiSharedService.IconButton(icon))
@@ -420,7 +435,8 @@ public class CompactUi : WindowMediatorSubscriberBase
 
     private void DrawServerStatusTooltipAndToggle(Vector2 rectMin, Vector2 rectMax)
     {
-        if (!ImGui.IsMouseHoveringRect(rectMin, rectMax))
+        // Buttons in this row (freeze, satellite) handle their own hover and click.
+        if (!ImGui.IsMouseHoveringRect(rectMin, rectMax) || ImGui.IsAnyItemHovered())
             return;
 
         if (ImGui.IsWindowHovered())

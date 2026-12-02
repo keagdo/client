@@ -28,6 +28,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
     private readonly MultiConnectTokenService _multiConnectTokenService;
     private readonly SyncConfigService _syncConfigService;
     private readonly HttpClient _httpClient;
+    private readonly ZoneSyncConfigServicePS _zoneSyncConfigPS;
 
     private enum SyncHubType
     {
@@ -52,7 +53,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
     private readonly ConcurrentDictionary<ServerIndex, SyncHubClient> _syncClients = new();
 
     public ApiController(ILogger<ApiController> logger, ILoggerFactory loggerFactory, DalamudUtilService dalamudUtil, ILoggerProvider loggerProvider,
-        PairManager pairManager, ServerConfigurationManager serverConfigManager, SyncMediator mediator, MultiConnectTokenService multiConnectTokenService, SyncConfigService syncConfigService, HttpClient httpClient) : base(logger, mediator)
+        PairManager pairManager, ServerConfigurationManager serverConfigManager, SyncMediator mediator, MultiConnectTokenService multiConnectTokenService, SyncConfigService syncConfigService, HttpClient httpClient,
+        ZoneSyncConfigServicePS zoneSyncConfigPS) : base(logger, mediator)
     {
         _dalamudUtil = dalamudUtil;
         _pairManager = pairManager;
@@ -60,6 +62,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         _multiConnectTokenService = multiConnectTokenService;
         _syncConfigService = syncConfigService;
         _httpClient = httpClient;
+        _zoneSyncConfigPS = zoneSyncConfigPS;
         _loggerFactory = loggerFactory;
         _loggerProvider = loggerProvider;
         
@@ -119,6 +122,12 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
     public ServerInfo? GetServerInfoForServer(ServerIndex index)
     {
         return GetClientForServer(index)?.ConnectionDto?.ServerInfo;
+    }
+
+    /// <summary>Whether the server's hub client is of type <typeparamref name="T"/>. False while no client exists for it yet.</summary>
+    public bool IsServerClientOfType<T>(ServerIndex index) where T : SyncHubClient
+    {
+        return GetClientForServer(index) is T;
     }
 
     public DefaultPermissionsDto? GetDefaultPermissionsForServer(ServerIndex index)
@@ -220,7 +229,7 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         {
             case SyncHubType.PS:
                 return new SyncHubClientPS(serverIndex, _serverConfigManager, _pairManager, _dalamudUtil,
-                    _loggerFactory, _loggerProvider, Mediator, _multiConnectTokenService, _syncConfigService, _httpClient);
+                    _loggerFactory, _loggerProvider, Mediator, _multiConnectTokenService, _syncConfigService, _httpClient, _zoneSyncConfigPS);
             case SyncHubType.LL:
                 return new SyncHubClientLL(serverIndex, _serverConfigManager, _pairManager, _dalamudUtil,
                     _loggerFactory, _loggerProvider, Mediator, _multiConnectTokenService, _syncConfigService, _httpClient);

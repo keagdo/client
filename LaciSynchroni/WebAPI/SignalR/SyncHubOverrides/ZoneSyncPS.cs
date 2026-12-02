@@ -1,0 +1,128 @@
+using LaciSynchroni.Common.Data.Enum;
+using LaciSynchroni.Common.Dto.CharaData;
+using LaciSynchroni.Services.Mediator;
+using LaciSynchroni.SyncConfiguration;
+using LaciSynchroni.SyncConfiguration.Configurations;
+using MessagePack;
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using System.Text.RegularExpressions;
+
+namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
+
+/// <summary>
+/// PlayerSync's <c>GroupZoneJoinDto</c> (MareAPI/MareSynchronosAPI/Dto/Group/GroupZoneJoinDto.cs).
+/// <see cref="LocationInfo"/> and <see cref="GroupUserPreferredPermissions"/> are identical in Laci's Common.
+/// </summary>
+[MessagePackObject(keyAsPropertyName: true)]
+public record GroupZoneJoinDtoPS(LocationInfo LocationInfo, GroupUserPreferredPermissions GroupUserPreferredPermissions);
+
+/// <summary>The user turned Zone Sync on or off for a PlayerSync server.</summary>
+public record ZoneSyncToggledMessagePS(int ServerIndex, bool Enabled) : MessageBase;
+
+/// <summary>The server accepted a Zone Sync join for this location (as sent, with the instance in <see cref="LocationInfo.RoomId"/>).</summary>
+public record ZoneSyncJoinedMessagePS(int ServerIndex, LocationInfo Location) : MessageBase;
+
+public class ZoneSyncConfigPS : ISyncConfiguration
+{
+    public int Version { get; set; } = 0;
+
+    /// <summary>PlayerSync's zone list: territory id → forbidden. Replaced, never changed in place (read from other threads).</summary>
+    public Dictionary<uint, bool> Territories { get; set; } = [];
+
+    public DateTime TerritoriesFetchedUtc { get; set; } = DateTime.MinValue;
+}
+
+/// <summary>
+/// Zone Sync on/off per PlayerSync server (not saved: off after every restart), and PlayerSync's zone list, which says where a location may be sent.
+/// The list is PlayerSync's own <c>TerritoryStaticMap.cs</c>, fetched from their repository and only read as data.
+/// Without a list nothing is allowed, and a download that fails or looks wrong never replaces the saved list.
+/// </summary>
+public sealed class ZoneSyncConfigServicePS : ConfigurationServiceBase<ZoneSyncConfigPS>
+{
+    public const string ConfigName = "zonesync-ps.json";
+
+    private const string ZoneListUrl = "https://raw.githubusercontent.com/universalconquistador/MareSynchronosClient/main/PlayerSync/Utils/TerritoryStaticMap.cs";
+    // PlayerSync's lookup. If its meaning changes, the list can't be trusted any more.
+    private const string ExpectedLookup = "IsTerritoryForbidden(uint territoryId) => _map.TryGetValue(territoryId, out var v) ? v : (bool?)null;";
+    // The list had 1,250 entries on 2026-12-01; far fewer means a broken file, not removed zones.
+    private const int MinimumEntries = 1000;
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromDays(1);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(15);
+    private static readonly Regex EntryRegex = new(@"^\s*\[(?<id>\d+)\]\s*=\s*(?<forbidden>true|false)\s*,", RegexOptions.Multiline | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
+        TimeSpan.FromSeconds(1));
+
+    private readonly ILogger<ZoneSyncConfigServicePS> _logger;
+    private readonly HttpClient _httpClient;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    // URIs of the PlayerSync servers Zone Sync is on for, this session only
+    private readonly ConcurrentDictionary<string, byte> _enabledServerUris = new(StringComparer.OrdinalIgnoreCase);
+
+    public ZoneSyncConfigServicePS(string configDir, ILogger<ZoneSyncConfigServicePS> logger, HttpClient httpClient) : base(configDir)
+    {
+        _logger = logger;
+        _httpClient = httpClient;
+    }
+
+    public override string ConfigurationName => ConfigName;
+
+    public bool IsEnabled(string serverUri) => _enabledServerUris.ContainsKey(serverUri);
+
+    public void SetEnabled(string serverUri, bool enabled)
+    {
+        if (enabled) _enabledServerUris[serverUri] = 0;
+        else _enabledServerUris.TryRemove(serverUri, out _);
+    }
+
+    /// <summary>True only for a zone PlayerSync's list marks as allowed. Unknown zones and a missing list are not allowed.</summary>
+    public bool IsZoneAllowed(uint territoryId) => Current.Territories.TryGetValue(territoryId, out var forbidden) && !forbidden;
+
+    /// <summary>Downloads PlayerSync's zone list if the saved one is missing or older than a day. Never throws.</summary>
+    public async Task RefreshZoneListIfStaleAsync()
+    {
+        if (!await _refreshLock.WaitAsync(0).ConfigureAwait(false)) return; // a refresh is already running
+        try
+        {
+            if (Current.Territories.Count > 0 && DateTime.UtcNow - Current.TerritoriesFetchedUtc < RefreshInterval) return;
+
+            using var cts = new CancellationTokenSource(DownloadTimeout);
+            var text = await _httpClient.GetStringAsync(ZoneListUrl, cts.Token).ConfigureAwait(false);
+
+            var territories = ParseZoneList(text);
+            // Zones are added with game patches, hardly ever removed: a much shorter list means a broken file
+            if (territories == null || territories.Count < Current.Territories.Count * 9 / 10)
+            {
+                _logger.LogWarning("[PS] Zone Sync: PlayerSync's zone list didn't look as expected; keeping the saved list ({count} zones)", Current.Territories.Count);
+                return;
+            }
+
+            Current.Territories = territories;
+            Current.TerritoriesFetchedUtc = DateTime.UtcNow;
+            Save();
+            _logger.LogInformation("[PS] Zone Sync: zone list updated, {count} zones", territories.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[PS] Zone Sync: couldn't download PlayerSync's zone list; keeping the saved list ({count} zones)", Current.Territories.Count);
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
+
+    /// <summary>Reads the <c>[id] = true/false</c> entries. Null when the file doesn't look like the list we know.</summary>
+    internal static Dictionary<uint, bool>? ParseZoneList(string text)
+    {
+        if (!text.Contains(ExpectedLookup, StringComparison.Ordinal)) return null;
+
+        var territories = new Dictionary<uint, bool>();
+        foreach (Match match in EntryRegex.Matches(text))
+        {
+            if (!uint.TryParse(match.Groups["id"].Value, out var id)) return null;
+            territories[id] = string.Equals(match.Groups["forbidden"].Value, "true", StringComparison.Ordinal);
+        }
+
+        return territories.Count >= MinimumEntries ? territories : null;
+    }
+}

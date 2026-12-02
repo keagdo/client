@@ -1,6 +1,7 @@
 ﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
+using LaciSynchroni.UI.Components;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
@@ -55,6 +56,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private readonly UiSharedService _uiShared;
     private readonly IProgress<(int, int, FileCacheEntity)> _validationProgress;
     private readonly ConcurrentPairLockService _concurrentPairLockService;
+    private readonly IReadOnlyList<IServerSettingsSection> _serverSettingsSections;
     private (int, int, FileCacheEntity) _currentProgress;
     private bool _deleteAccountPopupModalShown = false;
     private bool _deleteFilesPopupModalShown = false;
@@ -86,7 +88,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
         FileCacheManager fileCacheManager,
         FileCompactor fileCompactor, ApiController apiController,
         IpcManager ipcManager, CacheMonitor cacheMonitor,
-        DalamudUtilService dalamudUtilService, HttpClient httpClient, ConcurrentPairLockService concurrentPairLockService) : base(logger, mediator, $"{dalamudUtilService.GetPluginName()} Settings", performanceCollector)
+        DalamudUtilService dalamudUtilService, HttpClient httpClient, ConcurrentPairLockService concurrentPairLockService,
+        IEnumerable<IServerSettingsSection> serverSettingsSections) : base(logger, mediator, $"{dalamudUtilService.GetPluginName()} Settings", performanceCollector)
     {
         _configService = configService;
         _pairManager = pairManager;
@@ -102,6 +105,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _dalamudUtilService = dalamudUtilService;
         _httpClient = httpClient;
         _concurrentPairLockService = concurrentPairLockService;
+        _serverSettingsSections = serverSettingsSections.ToList();
         _fileCompactor = fileCompactor;
         _uiShared = uiShared;
         AllowClickthrough = false;
@@ -1397,6 +1401,15 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 _uiShared.DrawHelpText("Hold CTRL to delete this service");
 
                 ImGui.EndTabItem();
+            }
+
+            foreach (var section in _serverSettingsSections)
+            {
+                if (section.IsShownFor(_lastSelectedServerIndex) && ImGui.BeginTabItem(section.Title))
+                {
+                    section.Draw(_lastSelectedServerIndex);
+                    ImGui.EndTabItem();
+                }
             }
 
             if (ImGui.BeginTabItem("Character Management"))

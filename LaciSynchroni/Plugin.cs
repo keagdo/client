@@ -19,9 +19,11 @@ using LaciSynchroni.SyncConfiguration.Configurations;
 using LaciSynchroni.UI;
 using LaciSynchroni.UI.Components;
 using LaciSynchroni.UI.Components.Popup;
+using LaciSynchroni.UI.Components.SyncHubOverrides;
 using LaciSynchroni.UI.Handlers;
 using LaciSynchroni.WebAPI;
 using LaciSynchroni.WebAPI.Files;
+using LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -191,6 +193,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(_ => new XivDataStorageService(pluginInterface.ConfigDirectory.FullName));
             collection.AddSingleton(_ => new PlayerPerformanceConfigService(pluginInterface.ConfigDirectory.FullName));
             collection.AddSingleton(_ => new CharaDataConfigService(pluginInterface.ConfigDirectory.FullName));
+            collection.AddSingleton(s => new ZoneSyncConfigServicePS(pluginInterface.ConfigDirectory.FullName,
+                s.GetRequiredService<ILogger<ZoneSyncConfigServicePS>>(), s.GetRequiredService<HttpClient>()));
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<SyncConfigService>());
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<ServerConfigService>());
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<NotesConfigService>());
@@ -199,6 +203,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<XivDataStorageService>());
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<PlayerPerformanceConfigService>());
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<CharaDataConfigService>());
+            collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<ZoneSyncConfigServicePS>());
             collection.AddSingleton<ConfigurationMigrator>();
             collection.AddSingleton<ConfigurationSaveService>();
 
@@ -210,6 +215,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<UiFactory>();
             collection.AddScoped<SelectTagForPairUi>();
             collection.AddScoped<WindowMediatorSubscriberBase, SettingsUi>();
+            collection.AddScoped<IServerSettingsSection, ZoneSyncSettingsPS>();
+            collection.AddScoped<ICompactUiHeaderButton, ZoneSyncHeaderButtonPS>();
             collection.AddScoped<WindowMediatorSubscriberBase, LaciServerTesterUi>(s => new LaciServerTesterUi(
                 s.GetRequiredService<DalamudUtilService>(),
                 pluginInterface,

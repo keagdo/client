@@ -16,15 +16,21 @@ using System.Text;
 using System.Threading.Tasks;
 
 namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
-internal class SyncHubClientPS : SyncHubClient
+internal partial class SyncHubClientPS : SyncHubClient
 {
     public SyncHubClientPS(int serverIndex,
         ServerConfigurationManager serverConfigurationManager, PairManager pairManager,
         DalamudUtilService dalamudUtilService,
-        ILoggerFactory loggerFactory, ILoggerProvider loggerProvider, SyncMediator mediator, MultiConnectTokenService multiConnectTokenService, SyncConfigService syncConfigService, HttpClient httpClient) :
+        ILoggerFactory loggerFactory, ILoggerProvider loggerProvider, SyncMediator mediator, MultiConnectTokenService multiConnectTokenService, SyncConfigService syncConfigService, HttpClient httpClient,
+        ZoneSyncConfigServicePS zoneSyncConfig) :
         base(serverIndex, serverConfigurationManager, pairManager, dalamudUtilService, loggerFactory, loggerProvider, mediator, multiConnectTokenService, syncConfigService, httpClient, false)
     {
-        ApiVersion = 40;    
+        ApiVersion = 40;
+        _zoneSyncConfig = zoneSyncConfig;
+        _zoneSyncDalamudUtil = dalamudUtilService;
+        _zoneSyncPairManager = pairManager;
+        _zoneSyncServerConfig = serverConfigurationManager;
+        SubscribeToZoneSync();
     }
 
     public override async Task UserAddPair(UserDto user)
