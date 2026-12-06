@@ -50,6 +50,8 @@ public class CompactUi : WindowMediatorSubscriberBase
     private readonly CharacterAnalyzer _characterAnalyzer;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
     private readonly IReadOnlyList<ICompactUiHeaderButton> _headerButtons;
+    private readonly IReadOnlyList<ICompactUiSidePanel> _sidePanels;
+    private float _multiServerPanelWidth;
     private Dictionary<ObjectKind, Dictionary<string, CharacterAnalyzer.FileDataEntry>>? _cachedAnalysis;
     private bool _hasUpdate = false;
     private List<IDrawFolder> _drawFolders;
@@ -68,11 +70,13 @@ public class CompactUi : WindowMediatorSubscriberBase
         ServerConfigurationManager serverConfigManager, SyncMediator mediator, FileUploadManager fileTransferManager,
         TagHandler tagHandler, DrawEntityFactory drawEntityFactory, SelectTagForPairUi selectTagForPairUi, SelectPairForTagUi selectPairForTagUi,
         PerformanceCollectorService performanceCollectorService, IpcManager ipcManager, CharacterAnalyzer characterAnalyzer, PlayerPerformanceConfigService playerPerformanceConfigService,
-        LocalHttpServer httpServer, IEnumerable<ICompactUiHeaderButton> headerButtons)
+        LocalHttpServer httpServer, IEnumerable<ICompactUiHeaderButton> headerButtons,
+        IEnumerable<ICompactUiSidePanel> sidePanels)
         : base(logger, mediator, "###LaciSynchroniMainUI", performanceCollectorService)
     {
         _uiSharedService = uiShared;
         _headerButtons = headerButtons.ToList();
+        _sidePanels = sidePanels.ToList();
         _configService = configService;
         _apiController = apiController;
         _pairManager = pairManager;
@@ -217,6 +221,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         }
 
         DrawMultiServerSection();
+        DrawSidePanels();
 
         using (ImRaii.PushId("serverstatus")) DrawServerStatus();
         ImGui.Separator();
@@ -377,6 +382,8 @@ public class CompactUi : WindowMediatorSubscriberBase
                 if (_uiSharedService.IconButton(button.Icon))
                     button.OnClick();
             }
+            if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                button.OnRightClick();
             UiSharedService.AttachToolTip(button.Tooltip);
         }
         ImGui.SameLine();
@@ -467,10 +474,32 @@ public class CompactUi : WindowMediatorSubscriberBase
 
                 if (ImGui.Begin("MultiServerSidePanel", ref _showMultiServerSelect, ImGuiWindowFlags.NoTitleBar))
                 {
+                    _multiServerPanelWidth = ImGui.GetWindowWidth();
                     DrawMultiServerInterfaceTable();
                     ImGui.End();
                 }
             }
+        }
+    }
+
+    /// <summary>Open side panels, attached right of the main window (and right of the service connections panel if it's open).</summary>
+    private void DrawSidePanels()
+    {
+        var mainPos = ImGui.GetWindowPos();
+        var x = mainPos.X + ImGui.GetWindowSize().X + 5;
+        if (_showMultiServerSelect) x += _multiServerPanelWidth + 5;
+        foreach (var panel in _sidePanels.Where(p => p.IsOpen))
+        {
+            ImGui.SetNextWindowPos(new Vector2(x, mainPos.Y), ImGuiCond.Always);
+            ImGui.SetNextWindowSize(panel.DefaultSize * ImGuiHelpers.GlobalScale, ImGuiCond.FirstUseEver);
+            bool open = true;
+            if (ImGui.Begin(panel.WindowId, ref open, ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoCollapse))
+            {
+                x += ImGui.GetWindowWidth() + 5;
+                using (ImRaii.PushId(panel.WindowId)) panel.Draw();
+            }
+            ImGui.End();
+            if (!open) panel.IsOpen = false;
         }
     }
 

@@ -17,7 +17,6 @@ namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
 /// after every zone change, like PlayerSync's GroupZoneSyncManager. The server picks the syncshell; it arrives
 /// like any other syncshell join. The location is only sent when every check passes; otherwise this leaves the
 /// zone syncshells it's in.
-/// Not supported yet (left, never sent): duties and PvP, where PlayerSync changes the location it sends.
 /// </summary>
 internal partial class SyncHubClientPS
 {
@@ -44,6 +43,7 @@ internal partial class SyncHubClientPS
             _ = _zoneSyncConfig.RefreshZoneListIfStaleAsync();
             ScheduleZoneSync();
         });
+        Mediator.Subscribe<ZoneSyncRulesChangedMessagePS>(this, _ => ScheduleZoneSync());
         Mediator.Subscribe<ZoneSyncToggledMessagePS>(this, msg =>
         {
             if (msg.ServerIndex != ServerIndex) return;
@@ -111,9 +111,10 @@ internal partial class SyncHubClientPS
     {
         if (!IsConnected || !ZoneSyncEnabled) return;
 
-        var (location, instance, inDuty, inPvP, isZoning) = await _zoneSyncDalamudUtil.RunOnFrameworkThread(() =>
+        var (location, instance, inDuty, inPvP, isZoning, dataCenter) = await _zoneSyncDalamudUtil.RunOnFrameworkThread(() =>
             (_zoneSyncDalamudUtil.GetMapData(), GetInstanceNumber(), _zoneSyncDalamudUtil.IsBoundByDuty,
-             _zoneSyncDalamudUtil.IsPvPExcludingDen, _zoneSyncDalamudUtil.IsZoning)).ConfigureAwait(false);
+             _zoneSyncDalamudUtil.IsPvPExcludingDen, _zoneSyncDalamudUtil.IsZoning,
+             _zoneSyncDalamudUtil.GetPlayerCharacter()?.CurrentWorld.ValueNullable?.DataCenter.RowId ?? 0)).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
 
         if (isZoning) return; // another zone change is under way and will schedule its own join
@@ -121,8 +122,9 @@ internal partial class SyncHubClientPS
         // Each check below means: not sure the location is right and allowed, so send nothing
         string? skipReason = null;
         if (location.ServerId == 0 || location.TerritoryId == 0) skipReason = "location unknown";
-        else if (inDuty || inPvP) skipReason = "duty or PvP (not supported yet)";
+        else if ((inDuty || inPvP) && dataCenter == 0) skipReason = "data center unknown";
         else if (!_zoneSyncConfig.IsZoneAllowed(location.TerritoryId)) skipReason = $"zone {location.TerritoryId} not allowed by PlayerSync's zone list";
+        else if (_zoneSyncConfig.IsZoneDenied(location.TerritoryId)) skipReason = $"zone {location.TerritoryId} is denied";
 
         var defaultPermissions = ConnectionDto?.DefaultPreferredPermissions;
         if (skipReason == null && defaultPermissions == null) skipReason = "default permissions unknown";
@@ -133,8 +135,10 @@ internal partial class SyncHubClientPS
             return;
         }
 
-        // Like PlayerSync: an open-world instance gets its own syncshell
-        if (instance > 0) location.RoomId = instance;
+        // Like PlayerSync's GroupZoneSyncManager: an instance gets its own syncshell, and a duty or PvP match is
+        // shared across the data center (players from any world on it), so the data center id goes in place of the world
+        if (instance > 0 || inDuty || inPvP) location.RoomId = instance;
+        if (inDuty || inPvP) location.ServerId = dataCenter;
 
         var permissions = GroupUserPreferredPermissions.NoneSet;
         permissions.SetDisableSounds(defaultPermissions!.DisableGroupSounds);
@@ -145,7 +149,7 @@ internal partial class SyncHubClientPS
             location.ServerId, location.TerritoryId, location.WardId, location.HouseId, location.RoomId);
         var joined = await _connection!.InvokeAsync<bool>("GroupZoneJoin", new GroupZoneJoinDtoPS(location, permissions), token).ConfigureAwait(false);
         Logger.LogDebug("[PS] Zone Sync: server answered {joined}", joined);
-        if (joined) Mediator.Publish(new ZoneSyncJoinedMessagePS(ServerIndex, location));
+        if (joined) Mediator.Publish(new ZoneSyncJoinedMessagePS(ServerIndex, location, inDuty || inPvP));
     }
 
     private async Task LeaveZoneGroupsAsync(string reason)

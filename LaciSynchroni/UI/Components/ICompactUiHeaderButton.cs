@@ -20,4 +20,7 @@ public interface ICompactUiHeaderButton
     string Tooltip { get; }
 
     void OnClick();
+
+    /// <summary>Called on a right-click. Does nothing unless the button needs it.</summary>
+    void OnRightClick() { }
 }

@@ -1,3 +1,4 @@
+using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
 using LaciSynchroni.Common.Dto.CharaData;
@@ -26,7 +27,7 @@ internal sealed class ZoneSyncHeaderButtonPS : DisposableMediatorSubscriberBase,
     private readonly ZoneSyncConfigServicePS _zoneSyncConfig;
     private readonly PairManager _pairManager;
     private readonly DalamudUtilService _dalamudUtil;
-    private readonly ConcurrentDictionary<int, LocationInfo> _joinedLocations = new();
+    private readonly ConcurrentDictionary<int, ZoneSyncJoinedMessagePS> _joinedLocations = new();
 
     public ZoneSyncHeaderButtonPS(ILogger<ZoneSyncHeaderButtonPS> logger, SyncMediator mediator, ApiController apiController,
         ServerConfigurationManager serverConfigurationManager, ZoneSyncConfigServicePS zoneSyncConfig, PairManager pairManager,
@@ -38,7 +39,7 @@ internal sealed class ZoneSyncHeaderButtonPS : DisposableMediatorSubscriberBase,
         _pairManager = pairManager;
         _dalamudUtil = dalamudUtil;
 
-        Mediator.Subscribe<ZoneSyncJoinedMessagePS>(this, msg => _joinedLocations[msg.ServerIndex] = msg.Location);
+        Mediator.Subscribe<ZoneSyncJoinedMessagePS>(this, msg => _joinedLocations[msg.ServerIndex] = msg);
         Mediator.Subscribe<DisconnectedMessage>(this, msg => _joinedLocations.TryRemove(msg.ServerIndex, out _));
     }
 
@@ -57,9 +58,9 @@ internal sealed class ZoneSyncHeaderButtonPS : DisposableMediatorSubscriberBase,
     {
         get
         {
-            if (!IsOn) return "Zone Sync is OFF";
+            if (!IsOn) return "Zone Sync is OFF" + UiSharedService.TooltipSeparator + "Right-click: zone allow/deny list";
 
-            var sb = new StringBuilder("Zone Sync is ON");
+            var sb = new StringBuilder("Zone Sync is ON").Append(UiSharedService.TooltipSeparator).Append("Right-click: zone allow/deny list");
             var servers = ConnectedPlayerSyncServers.ToHashSet();
             var zoneGroups = _pairManager.GroupPairs
                 .Where(g => servers.Contains(g.Key.ServerIndex)
@@ -69,8 +70,8 @@ internal sealed class ZoneSyncHeaderButtonPS : DisposableMediatorSubscriberBase,
             {
                 sb.Append(UiSharedService.TooltipSeparator)
                     .Append("Syncshell ").Append(group.GroupFullInfo.GroupAliasOrGID).Append(": ").Append(pairs.Count).Append(" users");
-                if (_joinedLocations.TryGetValue(group.ServerIndex, out var location))
-                    sb.AppendLine().Append("Joined for ").Append(DescribeLocation(location));
+                if (_joinedLocations.TryGetValue(group.ServerIndex, out var joined))
+                    sb.AppendLine().Append("Joined for ").Append(DescribeLocation(joined.Location, joined.DataCenterWide));
             }
 
             return sb.ToString();
@@ -87,11 +88,15 @@ internal sealed class ZoneSyncHeaderButtonPS : DisposableMediatorSubscriberBase,
         }
     }
 
-    private string DescribeLocation(LocationInfo location)
+    // shows or hides the zone list panel attached to the main window
+    public void OnRightClick() => Mediator.Publish(new ToggleZoneSyncZoneListMessagePS());
+
+    private string DescribeLocation(LocationInfo location, bool dataCenterWide)
     {
         var area = _dalamudUtil.TerritoryData.Value.GetValueOrDefault(location.TerritoryId, $"zone {location.TerritoryId}");
         var sb = new StringBuilder(area);
-        if (_dalamudUtil.WorldData.Value.TryGetValue((ushort)location.ServerId, out var world)) sb.Append(" (").Append(world).Append(')');
+        if (dataCenterWide) sb.Append(" (whole data center)");
+        else if (_dalamudUtil.WorldData.Value.TryGetValue((ushort)location.ServerId, out var world)) sb.Append(" (").Append(world).Append(')');
         if (location.WardId != 0) sb.Append(", ward ").Append(location.WardId);
         if (location.HouseId == 100) sb.Append(", apartments");
         else if (location.HouseId != 0) sb.Append(", plot ").Append(location.HouseId);

@@ -194,7 +194,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(_ => new PlayerPerformanceConfigService(pluginInterface.ConfigDirectory.FullName));
             collection.AddSingleton(_ => new CharaDataConfigService(pluginInterface.ConfigDirectory.FullName));
             collection.AddSingleton(s => new ZoneSyncConfigServicePS(pluginInterface.ConfigDirectory.FullName,
-                s.GetRequiredService<ILogger<ZoneSyncConfigServicePS>>(), s.GetRequiredService<HttpClient>()));
+                s.GetRequiredService<ILogger<ZoneSyncConfigServicePS>>(), s.GetRequiredService<HttpClient>(), s.GetRequiredService<SyncMediator>()));
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<SyncConfigService>());
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<ServerConfigService>());
             collection.AddSingleton<IConfigService<ISyncConfiguration>>(s => s.GetRequiredService<NotesConfigService>());
@@ -217,6 +217,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddScoped<WindowMediatorSubscriberBase, SettingsUi>();
             collection.AddScoped<IServerSettingsSection, ZoneSyncSettingsPS>();
             collection.AddScoped<ICompactUiHeaderButton, ZoneSyncHeaderButtonPS>();
+            collection.AddScoped<ICompactUiSidePanel>(s => ActivatorUtilities.CreateInstance<ZoneSyncZoneListUiPS>(s, gameData));
             collection.AddScoped<WindowMediatorSubscriberBase, LaciServerTesterUi>(s => new LaciServerTesterUi(
                 s.GetRequiredService<DalamudUtilService>(),
                 pluginInterface,
