@@ -291,10 +291,11 @@ public class PlayerPerformanceService
 
         int minutes = config.HeightAutoPauseMinutes;
         string durationText = minutes > 0 ? $"for {FormatMinutes(minutes)}" : "until you unpause them";
-        _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) automatically paused",
-            $"Player {pair.PlayerName} ({pair.UserData.AliasOrUID}) is taller than your configured height auto pause threshold ({details}) " +
-            $"and has been automatically paused {durationText}.",
-            NotificationType.Warning));
+        if (config.NotifyOnAutoPause)
+            _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) automatically paused",
+                $"Player {pair.PlayerName} ({pair.UserData.AliasOrUID}) is taller than your configured height auto pause threshold ({details}) " +
+                $"and has been automatically paused {durationText}.",
+                NotificationType.Warning));
         _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
             $"Exceeds height threshold: automatically paused {durationText} ({details})")));
 
