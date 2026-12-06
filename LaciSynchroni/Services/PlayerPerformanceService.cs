@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using LaciSynchroni.Common.Data;
 using LaciSynchroni.Common.Data.Enum;
 using LaciSynchroni.FileCache;
+using LaciSynchroni.Interop;
 using LaciSynchroni.PlayerData.Handlers;
 using LaciSynchroni.Services.Events;
 using LaciSynchroni.Services.Mediator;
@@ -20,6 +22,7 @@ public class PlayerPerformanceService
     private readonly SyncMediator _mediator;
     private readonly PlayerPerformanceConfigService _playerPerformanceConfigService;
     private readonly Dictionary<string, bool> _warnedForPlayers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _warnedForHeight = new(StringComparer.Ordinal);
 
     public PlayerPerformanceService(ILogger<PlayerPerformanceService> logger, SyncMediator mediator,
         PlayerPerformanceConfigService playerPerformanceConfigService, FileCacheManager fileCacheManager,
@@ -232,6 +235,80 @@ public class PlayerPerformanceService
 
         return true;
     }
+
+    /// <summary>
+    /// Height check, run before downloads. Warns about and/or pauses a pair taller than the configured threshold.
+    /// Returns false when the pair was paused.
+    /// </summary>
+    public bool CheckHeightAutoPauseThreshold(PairHandler pairHandler, CharacterData charaData)
+    {
+        var config = _playerPerformanceConfigService.Current;
+        if (!config.AutoPausePlayersExceedingHeightThreshold && !config.WarnOnExceedingHeightThreshold) return true;
+
+        var pair = pairHandler.Pair;
+        bool IsListed(List<string> list) => list.Exists(uid => string.Equals(uid, pair.UserData.Alias, StringComparison.Ordinal)
+            || string.Equals(uid, pair.UserData.UID, StringComparison.Ordinal));
+        if (IsListed(config.UIDsToIgnore) || IsListed(config.UIDsToIgnoreForHeight)) return true;
+
+        charaData.GlamourerData.TryGetValue(ObjectKind.Player, out var glamourer);
+        charaData.CustomizePlusData.TryGetValue(ObjectKind.Player, out var customizePlus);
+        var height = CharacterHeight.Measure(glamourer ?? string.Empty, charaData.ManipulationData, customizePlus ?? string.Empty);
+        if (height == null)
+        {
+            _logger.LogDebug("Could not determine height for {p}, skipping height check", pairHandler);
+            return true;
+        }
+
+        var h = height;
+        bool exceeds = config.HeightThresholdUseFixedHeight
+            ? h.Cm > config.HeightThresholdFixedCm
+            : h.PercentOfVanillaMax > config.HeightAutoPauseThresholdPercent;
+        // warn once per player until they drop below the threshold again
+        bool alreadyWarned = _warnedForHeight.TryGetValue(pair.UserData.UID, out var warned) && warned;
+        _warnedForHeight[pair.UserData.UID] = exceeds;
+        if (!exceeds) return true;
+
+        string heightText = CharacterHeight.Format(h.Cm, config.HeightThresholdShowFeet);
+        string thresholdText = config.HeightThresholdUseFixedHeight
+            ? CharacterHeight.Format(config.HeightThresholdFixedCm, config.HeightThresholdShowFeet)
+            : $"{config.HeightAutoPauseThresholdPercent}% of max vanilla height";
+        string details = $"{heightText} ({h.PercentOfVanillaMax:F0}%), threshold {thresholdText}";
+
+        bool isPrefPerm = pair.UserPair.OwnPermissions.HasFlag(UserPermissions.Sticky);
+        if (!config.AutoPausePlayersExceedingHeightThreshold
+            || (isPrefPerm && !config.AutoPausePlayersWithPreferredPermissionsExceedingThresholds))
+        {
+            if (config.WarnOnExceedingHeightThreshold && !alreadyWarned)
+            {
+                _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) exceeds height threshold",
+                    $"Player {pair.PlayerName} ({pair.UserData.AliasOrUID}) is taller than your configured height threshold: {details}.",
+                    NotificationType.Warning));
+                _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
+                    $"Exceeds height threshold: {details}")));
+            }
+            return true;
+        }
+
+        int minutes = config.HeightAutoPauseMinutes;
+        string durationText = minutes > 0 ? $"for {FormatMinutes(minutes)}" : "until you unpause them";
+        _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) automatically paused",
+            $"Player {pair.PlayerName} ({pair.UserData.AliasOrUID}) is taller than your configured height auto pause threshold ({details}) " +
+            $"and has been automatically paused {durationText}.",
+            NotificationType.Warning));
+        _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
+            $"Exceeds height threshold: automatically paused {durationText} ({details})")));
+
+        if (minutes > 0)
+        {
+            lock (config.TimedPauses)
+                config.TimedPauses[TimedPauseService.Key(pair.ServerIndex, pair.UserData.UID)] = DateTime.UtcNow.AddMinutes(minutes);
+            _playerPerformanceConfigService.Save();
+        }
+        _mediator.Publish(new PauseMessage(pair.ServerIndex, pair.UserData));
+        return false;
+    }
+
+    public static string FormatMinutes(int minutes) => minutes % 60 == 0 ? $"{minutes / 60} hour(s)" : $"{minutes} minutes";
 
     private static bool CheckForThreshold(bool thresholdEnabled, long threshold, long value, bool checkForPrefPerm, bool isPrefPerm) =>
         thresholdEnabled && threshold > 0 && threshold < value && ((checkForPrefPerm && isPrefPerm) || !isPrefPerm);

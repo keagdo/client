@@ -93,6 +93,7 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
         Mediator.Subscribe<CyclePauseMessage>(this, (msg) => _ = CyclePauseAsync(msg.ServerIndex, msg.UserData));
         Mediator.Subscribe<CensusUpdateMessage>(this, (msg) => _lastCensus = msg);
         Mediator.Subscribe<PauseMessage>(this, (msg) => _ = PauseAsync(msg.ServerIndex, msg.UserData));
+        Mediator.Subscribe<UnpauseMessage>(this, (msg) => _ = UnpauseAsync(msg.ServerIndex, msg.UserData));
     }
 
 
@@ -663,6 +664,19 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
         var pair = _pairManager.GetOnlineUserPairs(ServerIndex).Single(p => p.UserPair != null && p.UserData == userData);
         var perm = pair.UserPair!.OwnPermissions;
         perm.SetPaused(paused: true);
+        await UserSetPairPermissions(new UserPermissionsDto(userData, perm)).ConfigureAwait(false);
+    }
+
+    private async Task UnpauseAsync(int serverIndex, UserData userData)
+    {
+        if (serverIndex != ServerIndex)
+        {
+            return;
+        }
+        var pair = _pairManager.GetPairByUID(ServerIndex, userData.UID);
+        if (pair?.UserPair == null) return;
+        var perm = pair.UserPair.OwnPermissions;
+        perm.SetPaused(paused: false);
         await UserSetPairPermissions(new UserPermissionsDto(userData, perm)).ConfigureAwait(false);
     }
 }

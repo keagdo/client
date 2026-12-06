@@ -423,6 +423,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     {
         Dictionary<(string GamePath, string? Hash), string> moddedPaths = [];
 
+        // before any download: height needs only Glamourer/meta data, not the mod files
+        if (!_playerPerformanceService.CheckHeightAutoPauseThreshold(this, charaData))
+            return;
+
         if (updateModdedPaths)
         {
             int attempts = 0;

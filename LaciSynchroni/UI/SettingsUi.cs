@@ -64,6 +64,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private bool _readClearCache = false;
     private int _selectedEntry = -1;
     private string _uidToAddForIgnore = string.Empty;
+    private string _uidToAddForHeightIgnore = string.Empty;
+    private int _selectedHeightEntry = -1;
     private CancellationTokenSource? _validationCts;
     private Task<List<FileCacheEntity>>? _validationTask;
     private bool _wasOpen = false;
@@ -1157,7 +1159,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
         _uiShared.DrawHelpText("When enabled, it will automatically pause all players without preferred permissions that exceed the thresholds defined below." + Environment.NewLine
             + "Will print a warning in chat when a player got paused automatically."
             + UiSharedService.TooltipSeparator + "Warning: this will not automatically unpause those people again, you will have to do this manually.");
-        using (ImRaii.Disabled(!autoPause))
+        bool autoPauseHeight = _playerPerformanceConfigService.Current.AutoPausePlayersExceedingHeightThreshold;
+        using (ImRaii.Disabled(!autoPause && !autoPauseHeight))
         {
             using var indent = ImRaii.PushIndent();
             if (ImGui.Checkbox("Automatically pause also players with preferred permissions", ref autoPauseEveryone))
@@ -1167,6 +1170,10 @@ public class SettingsUi : WindowMediatorSubscriberBase
             }
             _uiShared.DrawHelpText("When enabled, will automatically pause all players regardless of preferred permissions that exceed thresholds defined below." + UiSharedService.TooltipSeparator +
                 "Warning: this will not automatically unpause those people again, you will have to do this manually.");
+        }
+        using (ImRaii.Disabled(!autoPause))
+        {
+            using var indent = ImRaii.PushIndent();
             var vramAuto = _playerPerformanceConfigService.Current.VRAMSizeAutoPauseThresholdMiB;
             var trisAuto = _playerPerformanceConfigService.Current.TrisAutoPauseThresholdThousands;
             ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
@@ -1191,47 +1198,142 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 + "Default: 250 thousand");
         }
         ImGui.Dummy(new Vector2(10));
+        _uiShared.BigText("Height");
+        var perf = _playerPerformanceConfigService.Current;
+        if (ImGui.Checkbox("Automatically pause players exceeding height threshold", ref autoPauseHeight))
+        {
+            perf.AutoPausePlayersExceedingHeightThreshold = autoPauseHeight;
+            _playerPerformanceConfigService.Save();
+        }
+        _uiShared.DrawHelpText("When enabled, it will automatically pause all players without preferred permissions whose character is taller than the height threshold defined below." + Environment.NewLine
+            + "Height is worked out from their Glamourer appearance, Penumbra racial scaling (RSP) mods and Customize+ root scaling.");
+        bool warnHeight = perf.WarnOnExceedingHeightThreshold;
+        if (ImGui.Checkbox("Warn about players exceeding height threshold", ref warnHeight))
+        {
+            perf.WarnOnExceedingHeightThreshold = warnHeight;
+            _playerPerformanceConfigService.Save();
+        }
+        _uiShared.DrawHelpText("Shows a notification when a player is taller than the height threshold, once per player until they are below it again." + Environment.NewLine
+            + "Players who get auto paused always get a notification.");
+        using (ImRaii.Disabled(!autoPauseHeight && !warnHeight))
+        {
+            using var indent = ImRaii.PushIndent();
+            bool useFixed = perf.HeightThresholdUseFixedHeight;
+            if (ImGui.RadioButton("Relative to race", !useFixed)) { perf.HeightThresholdUseFixedHeight = false; _playerPerformanceConfigService.Save(); }
+            ImGui.SameLine();
+            if (ImGui.RadioButton("Fixed height", useFixed)) { perf.HeightThresholdUseFixedHeight = true; _playerPerformanceConfigService.Save(); }
+            _uiShared.DrawHelpText("Relative to race: a percentage of the tallest height the game allows for the player's race and gender (100% = height slider at maximum without mods)." + Environment.NewLine
+                + "Fixed height: the same height limit for every race.");
+            ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
+            if (!useFixed)
+            {
+                var heightPercent = perf.HeightAutoPauseThresholdPercent;
+                if (ImGui.InputInt("Height threshold", ref heightPercent))
+                {
+                    perf.HeightAutoPauseThresholdPercent = Math.Max(100, heightPercent);
+                    _playerPerformanceConfigService.Save();
+                }
+                ImGui.SameLine();
+                ImGui.Text("(% of max vanilla height)");
+                _uiShared.DrawHelpText("Default: 200%");
+            }
+            else if (!perf.HeightThresholdShowFeet)
+            {
+                var cm = perf.HeightThresholdFixedCm;
+                if (ImGui.InputInt("Height threshold", ref cm))
+                {
+                    perf.HeightThresholdFixedCm = Math.Max(1, cm);
+                    _playerPerformanceConfigService.Save();
+                }
+                ImGui.SameLine();
+                ImGui.Text("(cm)");
+                _uiShared.DrawHelpText("Default: 350 cm");
+            }
+            else
+            {
+                int totalInches = (int)MathF.Round(perf.HeightThresholdFixedCm / 2.54f);
+                int feet = totalInches / 12, inches = totalInches % 12;
+                bool changed = ImGui.InputInt("ft", ref feet);
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
+                changed |= ImGui.InputInt("in", ref inches);
+                if (changed)
+                {
+                    perf.HeightThresholdFixedCm = Math.Max(1, (int)MathF.Round((Math.Max(0, feet) * 12 + Math.Clamp(inches, 0, 11)) * 2.54f));
+                    _playerPerformanceConfigService.Save();
+                }
+                _uiShared.DrawHelpText("Default: 11'6\"");
+            }
+            bool showFeet = perf.HeightThresholdShowFeet;
+            if (ImGui.Checkbox("Use feet and inches", ref showFeet))
+            {
+                perf.HeightThresholdShowFeet = showFeet;
+                _playerPerformanceConfigService.Save();
+            }
+            _uiShared.DrawHelpText("Shows heights in feet and inches instead of cm, in this setting and in notifications.");
+        }
+        using (ImRaii.Disabled(!autoPauseHeight))
+        {
+            using var indent = ImRaii.PushIndent();
+            int[] durations = [0, 30, 60, 240, 480];
+            ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+            _uiShared.DrawCombo("Pause duration", durations,
+                m => m == 0 ? "Until I unpause them" : PlayerPerformanceService.FormatMinutes(m),
+                m => { perf.HeightAutoPauseMinutes = m; _playerPerformanceConfigService.Save(); },
+                perf.HeightAutoPauseMinutes);
+            _uiShared.DrawHelpText("How long a player stays paused after a height auto pause. When the time runs out they are unpaused, and paused again if they are still too tall." + Environment.NewLine
+                + "Timed pauses carry over a plugin restart; if the time runs out while you're offline, they are unpaused once you connect.");
+        }
+        ImGui.Dummy(new Vector2(5));
+        UiSharedService.TextWrapped("Players in the height whitelist below are ignored by the height check only. The main whitelist further down also applies.");
+        DrawUidWhitelist("height", perf.UIDsToIgnoreForHeight, ref _uidToAddForHeightIgnore, ref _selectedHeightEntry);
+        ImGui.Dummy(new Vector2(10));
         _uiShared.BigText("Whitelisted UIDs");
         UiSharedService.TextWrapped("The entries in the list below will be ignored for all warnings and auto pause operations.");
         ImGui.Dummy(new Vector2(10));
+        DrawUidWhitelist("main", _playerPerformanceConfigService.Current.UIDsToIgnore, ref _uidToAddForIgnore, ref _selectedEntry);
+    }
+
+    private void DrawUidWhitelist(string id, List<string> playerList, ref string uidToAdd, ref int selectedEntry)
+    {
+        using var scope = ImRaii.PushId(id);
         ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-        ImGui.InputText("##ignoreuid", ref _uidToAddForIgnore, 20);
+        ImGui.InputText("##ignoreuid", ref uidToAdd, 20);
         ImGui.SameLine();
-        using (ImRaii.Disabled(string.IsNullOrEmpty(_uidToAddForIgnore)))
+        using (ImRaii.Disabled(string.IsNullOrEmpty(uidToAdd)))
         {
             if (_uiShared.IconTextButton(FontAwesomeIcon.Plus, "Add UID/Vanity ID to whitelist"))
             {
-                if (!_playerPerformanceConfigService.Current.UIDsToIgnore.Contains(_uidToAddForIgnore, StringComparer.Ordinal))
+                if (!playerList.Contains(uidToAdd, StringComparer.Ordinal))
                 {
-                    _playerPerformanceConfigService.Current.UIDsToIgnore.Add(_uidToAddForIgnore);
+                    playerList.Add(uidToAdd);
                     _playerPerformanceConfigService.Save();
                 }
-                _uidToAddForIgnore = string.Empty;
+                uidToAdd = string.Empty;
             }
         }
         _uiShared.DrawHelpText("Hint: UIDs are case sensitive.");
-        var playerList = _playerPerformanceConfigService.Current.UIDsToIgnore;
         ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-        using (var lb = ImRaii.ListBox("UID whitelist"))
+        using (var lb = ImRaii.ListBox(string.Equals(id, "main", StringComparison.Ordinal) ? "UID whitelist" : "Height whitelist"))
         {
             if (lb)
             {
                 for (int i = 0; i < playerList.Count; i++)
                 {
-                    bool shouldBeSelected = _selectedEntry == i;
+                    bool shouldBeSelected = selectedEntry == i;
                     if (ImGui.Selectable(playerList[i] + "##" + i, shouldBeSelected))
                     {
-                        _selectedEntry = i;
+                        selectedEntry = i;
                     }
                 }
             }
         }
-        using (ImRaii.Disabled(_selectedEntry == -1))
+        using (ImRaii.Disabled(selectedEntry < 0 || selectedEntry >= playerList.Count))
         {
             if (_uiShared.IconTextButton(FontAwesomeIcon.Trash, "Delete selected UID"))
             {
-                _playerPerformanceConfigService.Current.UIDsToIgnore.RemoveAt(_selectedEntry);
-                _selectedEntry = -1;
+                playerList.RemoveAt(selectedEntry);
+                selectedEntry = -1;
                 _playerPerformanceConfigService.Save();
             }
         }
