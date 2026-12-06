@@ -1030,7 +1030,6 @@ public partial class UiSharedService : DisposableMediatorSubscriberBase
         else
             ImGui.PushID(text);
 
-        ImGui.PushID(text);
         Vector2 vector;
         using (IconFont.Push())
             vector = ImGui.CalcTextSize(text);
