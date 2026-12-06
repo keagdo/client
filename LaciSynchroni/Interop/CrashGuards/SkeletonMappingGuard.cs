@@ -386,5 +386,6 @@ public sealed unsafe class SkeletonMappingGuard(
             transformTracks,
             (nuint)mapper,
             suppressed);
+        notifier.Identify("animation", (nint)animatedSkeleton, nint.Zero);
     }
 }

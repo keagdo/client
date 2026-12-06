@@ -125,7 +125,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton(s => new VfxSpawnManager(s.GetRequiredService<ILogger<VfxSpawnManager>>(),
                 gameInteropProvider, s.GetRequiredService<SyncMediator>()));
             collection.AddSingleton((s) => new BlockedCharacterHandler(s.GetRequiredService<ILogger<BlockedCharacterHandler>>(), gameInteropProvider));
-            collection.AddSingleton<CrashGuardNotifier>();
+            collection.AddSingleton(s => new CrashGuardNotifier(s.GetRequiredService<ILogger<CrashGuardNotifier>>(),
+                s.GetRequiredService<SyncMediator>(), framework, objectTable, chatGui, s.GetRequiredService<PairManager>(),
+                s.GetRequiredService<ServerConfigurationManager>(), s.GetRequiredService<ConcurrentPairLockService>()));
             collection.AddSingleton(s => new AnimationBindGuard(s.GetRequiredService<ILogger<AnimationBindGuard>>(),
                 gameInteropProvider, s.GetRequiredService<CrashGuardNotifier>()));
             collection.AddSingleton(s => new SkeletonMappingGuard(s.GetRequiredService<ILogger<SkeletonMappingGuard>>(),

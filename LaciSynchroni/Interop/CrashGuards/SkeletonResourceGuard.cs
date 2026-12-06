@@ -245,6 +245,7 @@ public sealed unsafe class SkeletonResourceGuard(
             (nuint)resource,
             (nuint)baseResource,
             suppressed);
+        notifier.Identify("skeleton", nint.Zero, (nint)skeleton);
     }
 
     private void LogMissingBasePose(NativeLookAtGroup* group)
