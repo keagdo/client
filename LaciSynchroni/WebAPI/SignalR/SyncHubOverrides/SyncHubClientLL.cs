@@ -3,6 +3,7 @@ using LaciSynchroni.Services;
 using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.Services.ServerConfiguration;
 using LaciSynchroni.SyncConfiguration;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
 
 namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
@@ -25,5 +26,13 @@ internal class SyncHubClientLL : SyncHubClient
             // LEAVE THIS VERSION - even if API bumps past 37. Allows us to easily control connect.
             ApiVersion = 36;
         }
+    }
+
+    public override bool SupportsPairRequestByIdent => true;
+    public override async Task SendPairRequestByIdent(string hashedCid)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Not connected");
+        // ILightlessHub declares a second myCid parameter, but the Lightless client only sends the target
+        await _connection!.SendAsync("TryPairWithContentId", hashedCid).ConfigureAwait(false);
     }
 }

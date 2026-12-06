@@ -464,6 +464,13 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
         OnUserReceiveCharacterData((dto) => _ = Client_UserReceiveCharacterData(dto));
     }
 
+    /// <summary>
+    /// Whether this service can send a pair request to a player identified only by their hashed content ID,
+    /// as used by the right-click menu. Service-specific clients override this and <see cref="SendPairRequestByIdent"/>.
+    /// </summary>
+    public virtual bool SupportsPairRequestByIdent => false;
+
+    public virtual Task SendPairRequestByIdent(string hashedCid) => Task.CompletedTask;
     private void InitializeApiHooks()
     {
         if (_connection == null) return;
