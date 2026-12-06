@@ -76,6 +76,13 @@ internal sealed class ZoneSyncZoneListUiPS : DisposableMediatorSubscriberBase, I
         // title row with a close button, since the panel has no title bar
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Zone Sync zones");
+        ImGui.SameLine();
+        var detailed = _zoneSyncConfig.Current.DetailedZoneList;
+        if (ImGui.Button(detailed ? "Simplified view" : "Detailed view"))
+        {
+            _zoneSyncConfig.Current.DetailedZoneList = !detailed;
+            _zoneSyncConfig.Save();
+        }
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - ImGui.GetFrameHeight());
         if (_uiShared.IconButton(FontAwesomeIcon.Times, "closezonepanel")) IsOpen = false;
         ImGui.Separator();
@@ -88,6 +95,11 @@ internal sealed class ZoneSyncZoneListUiPS : DisposableMediatorSubscriberBase, I
         }
         BuildRowsIfNeeded(config);
         var current = _dalamudUtil.GetMapData().TerritoryId;
+        if (!config.DetailedZoneList)
+        {
+            DrawSimple(config);
+            return;
+        }
 
         // The tabs only pick what to show; one table below them is shared by all tabs, so a tab opened
         // for the first time doesn't create a new table that lays itself out a frame late.
@@ -104,6 +116,26 @@ internal sealed class ZoneSyncZoneListUiPS : DisposableMediatorSubscriberBase, I
         }
         if (selected is { } shown)
             DrawTab(shown == Tab.All ? _rows : _rows.Where(r => r.Tab == shown).ToList(), current);
+    }
+
+    /// <summary>One checkbox per tab (not All or Inns): checked when every zone in it is allowed; clicking allows or denies them all.</summary>
+    private void DrawSimple(ZoneSyncConfigPS config)
+    {
+        foreach (var tab in Enum.GetValues<Tab>())
+        {
+            if (tab is Tab.All or Tab.Inn) continue;
+            var ids = _rows.Where(r => r.Tab == tab && !r.Forbidden).Select(r => r.Id).ToList();
+            if (ids.Count == 0) continue;
+            var allowed = ids.Count(id => !config.DeniedZones.Contains(id));
+            var allAllowed = allowed == ids.Count;
+            // a partly denied tab shows unchecked; clicking it allows the whole tab
+            if (ImGui.Checkbox($"{TabName(tab)}###simple{tab}", ref allAllowed)) _zoneSyncConfig.SetZonesDenied(ids, !allAllowed);
+            if (allowed > 0 && allowed < ids.Count)
+            {
+                ImGui.SameLine();
+                ImGui.TextDisabled($"({allowed} of {ids.Count} allowed)");
+            }
+        }
     }
 
     private void DrawTab(List<ZoneRow> rows, uint current)
@@ -201,13 +233,13 @@ internal sealed class ZoneSyncZoneListUiPS : DisposableMediatorSubscriberBase, I
 
     private static string TabName(Tab tab) => tab switch
     {
-        Tab.Towns => "Towns",
+        Tab.Towns => "Main Cities",
         Tab.OpenWorld => "Open World",
-        Tab.Residential => "Residential",
+        Tab.Residential => "Housing Wards",
         Tab.Houses => "Houses",
         Tab.Dungeons => "Dungeons",
         Tab.PvP => "PvP",
-        Tab.Inn => "Inn",
+        Tab.Inn => "Inns",
         Tab.Other => "Other",
         _ => "All",
     };

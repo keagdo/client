@@ -4,7 +4,6 @@ using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.SyncConfiguration;
 using LaciSynchroni.SyncConfiguration.Configurations;
 using MessagePack;
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 
@@ -41,13 +40,19 @@ public class ZoneSyncConfigPS : ISyncConfiguration
     /// <summary>PlayerSync's town list (<c>TownTerritoryIds</c>). Empty = unknown. Replaced, never changed in place.</summary>
     public List<uint> Towns { get; set; } = [];
 
-    // Where Zone Sync may not join: everything is allowed unless denied here. Saved, unlike the on/off toggle.
+    // Where Zone Sync may not join: everything is allowed unless denied here. Saved.
     // Replaced, never changed in place (read from other threads).
     public List<uint> DeniedZones { get; set; } = [];
+
+    /// <summary>Zone list shows the per-zone table; off (the default) shows one allow/deny checkbox per tab.</summary>
+    public bool DetailedZoneList { get; set; }
+
+    /// <summary>URIs of the PlayerSync servers Zone Sync is on for. Saved. Replaced, never changed in place (read from other threads).</summary>
+    public List<string> EnabledServerUris { get; set; } = [];
 }
 
 /// <summary>
-/// Zone Sync on/off per PlayerSync server (not saved: off after every restart), and PlayerSync's zone list, which says where a location may be sent.
+/// Zone Sync on/off per PlayerSync server (saved), and PlayerSync's zone list, which says where a location may be sent.
 /// The list is PlayerSync's own <c>TerritoryStaticMap.cs</c>, fetched from their repository and only read as data.
 /// Without a list nothing is allowed, and a download that fails or looks wrong never replaces the saved list.
 /// </summary>
@@ -71,8 +76,6 @@ public sealed class ZoneSyncConfigServicePS : ConfigurationServiceBase<ZoneSyncC
     private readonly HttpClient _httpClient;
     private readonly SyncMediator _mediator;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
-    // URIs of the PlayerSync servers Zone Sync is on for, this session only
-    private readonly ConcurrentDictionary<string, byte> _enabledServerUris = new(StringComparer.OrdinalIgnoreCase);
 
     public ZoneSyncConfigServicePS(string configDir, ILogger<ZoneSyncConfigServicePS> logger, HttpClient httpClient, SyncMediator mediator) : base(configDir)
     {
@@ -83,12 +86,14 @@ public sealed class ZoneSyncConfigServicePS : ConfigurationServiceBase<ZoneSyncC
 
     public override string ConfigurationName => ConfigName;
 
-    public bool IsEnabled(string serverUri) => _enabledServerUris.ContainsKey(serverUri);
+    public bool IsEnabled(string serverUri) => Current.EnabledServerUris.Contains(serverUri, StringComparer.OrdinalIgnoreCase);
 
     public void SetEnabled(string serverUri, bool enabled)
     {
-        if (enabled) _enabledServerUris[serverUri] = 0;
-        else _enabledServerUris.TryRemove(serverUri, out _);
+        var uris = Current.EnabledServerUris.Where(u => !string.Equals(u, serverUri, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (enabled) uris.Add(serverUri);
+        Current.EnabledServerUris = uris;
+        Save();
     }
 
     /// <summary>True only for a zone PlayerSync's list marks as allowed. Unknown zones and a missing list are not allowed.</summary>

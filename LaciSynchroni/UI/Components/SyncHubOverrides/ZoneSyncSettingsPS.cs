@@ -46,8 +46,7 @@ internal sealed class ZoneSyncSettingsPS : IServerSettingsSection
         _uiShared.DrawHelpText("Joins PlayerSync's syncshell for the area you're in, so you sync with other PlayerSync users nearby." + UiSharedService.TooltipSeparator
             + "Sends your current location (world, zone, housing ward and plot, instance) to this service after each zone change." + Environment.NewLine
             + "In duties and PvP, everyone on your data center in the same instance shares one syncshell, as in PlayerSync." + Environment.NewLine
-            + "Not in areas PlayerSync's zone list doesn't allow." + UiSharedService.TooltipSeparator
-            + "Not saved: Zone Sync is off again after a restart.");
+            + "Not in areas PlayerSync's zone list doesn't allow.");
 
         ImGui.Dummy(new System.Numerics.Vector2(5));
         ImGui.TextUnformatted($"Denied zones: {_zoneSyncConfig.Current.DeniedZones.Count}. Right-click the Zone Sync button in the main window to edit them.");
