@@ -113,6 +113,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddSingleton<IdDisplayHandler>();
             collection.AddSingleton<PlayerPerformanceService>();
             collection.AddSingleton<TimedPauseService>();
+            collection.AddSingleton<AutoPauseService>();
             collection.AddSingleton<TransientResourceManager>();
 
             collection.AddSingleton<CharaDataManager>();
@@ -269,6 +270,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<SyncMediator>());
             collection.AddHostedService(p => p.GetRequiredService<NotificationService>());
             collection.AddHostedService(p => p.GetRequiredService<TimedPauseService>());
+            collection.AddHostedService(p => p.GetRequiredService<AutoPauseService>());
             collection.AddHostedService(p => p.GetRequiredService<FileCacheManager>());
             collection.AddHostedService(p => p.GetRequiredService<ConfigurationMigrator>());
             collection.AddHostedService(p => p.GetRequiredService<DalamudUtilService>());

@@ -4,6 +4,7 @@ using LaciSynchroni.Common.Data.Enum;
 using LaciSynchroni.FileCache;
 using LaciSynchroni.Interop;
 using LaciSynchroni.PlayerData.Handlers;
+using LaciSynchroni.PlayerData.Pairs;
 using LaciSynchroni.Services.Events;
 using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.SyncConfiguration;
@@ -136,6 +137,7 @@ public class PlayerPerformanceService
         if (config.UIDsToIgnore
             .Exists(uid => string.Equals(uid, pair.UserData.Alias, StringComparison.Ordinal) || string.Equals(uid, pair.UserData.UID, StringComparison.Ordinal)))
             return true;
+        if (IsExempt(pair)) return true;
 
         bool isPrefPerm = pair.UserPair.OwnPermissions.HasFlag(UserPermissions.Sticky);
 
@@ -152,7 +154,7 @@ public class PlayerPerformanceService
             _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
                 $"Exceeds triangle threshold: automatically paused ({triUsage}/{config.TrisAutoPauseThresholdThousands * 1000} triangles)")));
 
-            _mediator.Publish(new PauseMessage(pair.ServerIndex, pair.UserData));
+            AutoPause(pairHandler, charaData, AutoPauseReason.Triangles, config.ThresholdAutoPauseMinutes, pair.LastAppliedApproximateVRAMBytes, triUsage);
 
             return false;
         }
@@ -212,6 +214,7 @@ public class PlayerPerformanceService
         if (config.UIDsToIgnore
             .Exists(uid => string.Equals(uid, pair.UserData.Alias, StringComparison.Ordinal) || string.Equals(uid, pair.UserData.UID, StringComparison.Ordinal)))
             return true;
+        if (IsExempt(pair)) return true;
 
         bool isPrefPerm = pair.UserPair.OwnPermissions.HasFlag(UserPermissions.Sticky);
 
@@ -225,7 +228,7 @@ public class PlayerPerformanceService
                 $" and has been automatically paused.",
                 NotificationType.Warning));
 
-            _mediator.Publish(new PauseMessage(pair.ServerIndex, pair.UserData));
+            AutoPause(pairHandler, charaData, AutoPauseReason.Vram, config.ThresholdAutoPauseMinutes, vramUsage, null);
 
             _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
                 $"Exceeds VRAM threshold: automatically paused ({UiSharedService.ByteToString(vramUsage, addSuffix: true)}/{config.VRAMSizeAutoPauseThresholdMiB} MiB)")));
@@ -248,11 +251,9 @@ public class PlayerPerformanceService
         var pair = pairHandler.Pair;
         bool IsListed(List<string> list) => list.Exists(uid => string.Equals(uid, pair.UserData.Alias, StringComparison.Ordinal)
             || string.Equals(uid, pair.UserData.UID, StringComparison.Ordinal));
-        if (IsListed(config.UIDsToIgnore)) return true;
+        if (IsListed(config.UIDsToIgnore) || IsExempt(pair)) return true;
 
-        charaData.GlamourerData.TryGetValue(ObjectKind.Player, out var glamourer);
-        charaData.CustomizePlusData.TryGetValue(ObjectKind.Player, out var customizePlus);
-        var height = CharacterHeight.Measure(glamourer ?? string.Empty, charaData.ManipulationData, customizePlus ?? string.Empty);
+        var height = MeasureHeight(charaData);
         if (height == null)
         {
             _logger.LogDebug("Could not determine height for {p}, skipping height check", pairHandler);
@@ -299,14 +300,93 @@ public class PlayerPerformanceService
         _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
             $"Exceeds height threshold: automatically paused {durationText} ({details})")));
 
+        AutoPause(pairHandler, charaData, AutoPauseReason.Height, minutes, null, null);
+        return false;
+    }
+
+    private bool HeightExceeds(float cm, float percentOfVanillaMax)
+    {
+        var config = _playerPerformanceConfigService.Current;
+        return config.HeightThresholdUseFixedHeight
+            ? cm > config.HeightThresholdFixedCm
+            : percentOfVanillaMax > config.HeightAutoPauseThresholdPercent;
+    }
+
+    private bool IsExempt(Pair pair)
+    {
+        var config = _playerPerformanceConfigService.Current;
+        lock (config.AutoPauseExemptUntil)
+            return config.AutoPauseExemptUntil.TryGetValue(TimedPauseService.Key(pair.ServerIndex, pair.UserData.UID), out var until)
+                && until > DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Pauses the pair and saves why, with every stat known for this data, so a settings change can undo it later.
+    /// </summary>
+    private void AutoPause(PairHandler pairHandler, CharacterData charaData, AutoPauseReason reason, int minutes, long? vramBytes, long? triangles)
+    {
+        var config = _playerPerformanceConfigService.Current;
+        var pair = pairHandler.Pair;
+        var key = TimedPauseService.Key(pair.ServerIndex, pair.UserData.UID);
+        var height = MeasureHeight(charaData);
+        var now = DateTime.UtcNow;
+
+        lock (config.AutoPauses)
+        {
+            config.AutoPauses[key] = new AutoPauseEntry
+            {
+                ServerIndex = pair.ServerIndex,
+                Uid = pair.UserData.UID,
+                PlayerName = pair.PlayerName ?? string.Empty,
+                Ident = pair.Ident,
+                Reason = reason,
+                PausedAtUtc = now,
+                VramBytes = vramBytes,
+                Triangles = triangles,
+                HeightCm = height?.Cm,
+                HeightPercent = height?.PercentOfVanillaMax,
+            };
+        }
         if (minutes > 0)
         {
             lock (config.TimedPauses)
-                config.TimedPauses[TimedPauseService.Key(pair.ServerIndex, pair.UserData.UID)] = DateTime.UtcNow.AddMinutes(minutes);
-            _playerPerformanceConfigService.Save();
+                config.TimedPauses[key] = now.AddMinutes(minutes);
         }
+        _playerPerformanceConfigService.Save();
         _mediator.Publish(new PauseMessage(pair.ServerIndex, pair.UserData));
-        return false;
+    }
+
+    private static CharacterHeight.Measurement? MeasureHeight(CharacterData charaData)
+    {
+        charaData.GlamourerData.TryGetValue(ObjectKind.Player, out var glamourer);
+        charaData.CustomizePlusData.TryGetValue(ObjectKind.Player, out var customizePlus);
+        return CharacterHeight.Measure(glamourer ?? string.Empty, charaData.ManipulationData, customizePlus ?? string.Empty);
+    }
+
+    /// <summary>
+    /// Whether a saved automatic pause still applies under the current settings. A stat that wasn't measured doesn't keep
+    /// anyone paused: once unpaused, their data is checked again anyway.
+    /// </summary>
+    public bool StillExceeds(AutoPauseEntry entry, Pair pair)
+    {
+        var config = _playerPerformanceConfigService.Current;
+        bool IsListed(List<string> list) => list.Exists(uid => string.Equals(uid, pair.UserData.Alias, StringComparison.Ordinal)
+            || string.Equals(uid, pair.UserData.UID, StringComparison.Ordinal));
+        if (IsListed(config.UIDsToIgnore)) return false;
+
+        bool isPrefPerm = pair.UserPair.OwnPermissions.HasFlag(UserPermissions.Sticky);
+        bool prefPermToo = config.AutoPausePlayersWithPreferredPermissionsExceedingThresholds;
+
+        if (entry.VramBytes is long vram && CheckForThreshold(config.AutoPausePlayersExceedingThresholds,
+                config.VRAMSizeAutoPauseThresholdMiB * 1024L * 1024L, vram, prefPermToo, isPrefPerm))
+            return true;
+        if (entry.Triangles is long tris && CheckForThreshold(config.AutoPausePlayersExceedingThresholds,
+                config.TrisAutoPauseThresholdThousands * 1000L, tris, prefPermToo, isPrefPerm))
+            return true;
+        return entry.HeightCm is float cm && entry.HeightPercent is float percent
+            && config.AutoPausePlayersExceedingThresholds
+            && (!isPrefPerm || prefPermToo)
+            && HeightExceeds(cm, percent);
     }
 
     public static string FormatMinutes(int minutes) => minutes % 60 == 0 ? $"{minutes / 60} hour(s)" : $"{minutes} minutes";

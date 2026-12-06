@@ -13,6 +13,8 @@ using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.Services.ServerConfiguration;
 using LaciSynchroni.SyncConfiguration;
 using LaciSynchroni.SyncConfiguration.Configurations;
+using LaciSynchroni.SyncConfiguration.Models;
+using LaciSynchroni.Interop;
 using LaciSynchroni.UI.Handlers;
 using LaciSynchroni.WebAPI;
 using System.Numerics;
@@ -270,6 +272,16 @@ public class DrawUserPair
             _ = _apiController.CyclePauseAsync(_pair.ServerIndex, _pair.UserData);
             ImGui.CloseCurrentPopup();
         }
+        if (GetAutoPause() != null)
+        {
+            var allowFor = PlayerPerformanceService.FormatMinutes(_performanceConfigService.Current.AllowForMinutes);
+            if (_uiSharedService.IconTextButton(FontAwesomeIcon.Clock, $"Allow for {allowFor}", _menuWidth, true))
+            {
+                _mediator.Publish(new AllowAutoPausedPairMessage(_pair.ServerIndex, _pair.UserData));
+                ImGui.CloseCurrentPopup();
+            }
+            UiSharedService.AttachToolTip($"Unpauses this player and doesn't auto pause them again for {allowFor}");
+        }
         ImGui.Separator();
 
         ImGui.TextUnformatted("Pair Permission Functions");
@@ -398,6 +410,19 @@ public class DrawUserPair
             UiSharedService.AttachToolTip(GetTooltipText());
         }
 
+        var autoPause = GetAutoPause();
+        if (autoPause != null)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(ImGuiColors.DalamudYellow, autoPause.Reason switch
+            {
+                AutoPauseReason.Vram => "VRAM",
+                AutoPauseReason.Triangles => "Tris",
+                _ => "Height",
+            });
+            UiSharedService.AttachToolTip(GetAutoPauseText(autoPause));
+        }
+
         if (showWarning && _performanceConfigService.Current.ShowPerformanceIndicator
             && !_performanceConfigService.Current.UIDsToIgnore
                 .Exists(uid => string.Equals(uid, UserPair.User.Alias, StringComparison.Ordinal) || string.Equals(uid, UserPair.User.UID, StringComparison.Ordinal))
@@ -415,6 +440,34 @@ public class DrawUserPair
         }
 
         ImGui.SameLine();
+    }
+
+    private AutoPauseEntry? GetAutoPause()
+    {
+        if (!_pair.IsPaused) return null;
+        var pauses = _performanceConfigService.Current.AutoPauses;
+        lock (pauses)
+            return pauses.TryGetValue(TimedPauseService.Key(_pair.ServerIndex, _pair.UserData.UID), out var entry) ? entry : null;
+    }
+
+    private string GetAutoPauseText(AutoPauseEntry entry)
+    {
+        var config = _performanceConfigService.Current;
+        var ago = DateTime.UtcNow - entry.PausedAtUtc;
+        string reason = entry.Reason switch
+        {
+            AutoPauseReason.Vram => "VRAM threshold",
+            AutoPauseReason.Triangles => "triangle threshold",
+            _ => "height threshold",
+        };
+        string vram = entry.VramBytes is long v ? UiSharedService.ByteToString(v, addSuffix: true) : "not measured";
+        string tris = entry.Triangles is long t ? t.ToString("N0") : "not measured";
+        string height = entry.HeightCm is float cm ? $"{CharacterHeight.Format(cm, config.HeightThresholdShowFeet)} ({entry.HeightPercent:F0}%)" : "not measured";
+        return $"Automatically paused {(ago.TotalHours >= 1 ? $"{(int)ago.TotalHours} h" : $"{(int)ago.TotalMinutes} min")} ago: exceeded your {reason}"
+            + Environment.NewLine + $"VRAM: {vram}"
+            + Environment.NewLine + $"Triangles: {tris}"
+            + Environment.NewLine + $"Height: {height}"
+            + UiSharedService.TooltipSeparator + "Unpaused automatically when your settings no longer exceed these values.";
     }
 
     private void DrawName(float leftSide, float rightSide, string? displayOverride)
@@ -509,6 +562,16 @@ public class DrawUserPair
                     ? string.Empty
                     : UiSharedService.TooltipSeparator + "Hold CTRL to enable preferred permissions while pausing." + Environment.NewLine + "This will leave this pair paused even if unpausing syncshells including this pair."))
             : "Resume pairing with " + _pair.UserData.AliasOrUID);
+
+        if (GetAutoPause() != null)
+        {
+            currentRightSide -= (_uiSharedService.GetIconButtonSize(FontAwesomeIcon.Clock).X + spacingX);
+            ImGui.SameLine(currentRightSide);
+            if (_uiSharedService.IconButton(FontAwesomeIcon.Clock))
+                _mediator.Publish(new AllowAutoPausedPairMessage(_pair.ServerIndex, _pair.UserData));
+            UiSharedService.AttachToolTip($"Allow for {PlayerPerformanceService.FormatMinutes(_performanceConfigService.Current.AllowForMinutes)}: "
+                + "unpause this player and don't auto pause them again for that long");
+        }
 
         if (_pair.IsPaired)
         {

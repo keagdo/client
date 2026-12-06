@@ -840,6 +840,15 @@ public class CompactUi : WindowMediatorSubscriberBase
             drawFolders.Add(_drawEntityFactory.CreateDrawTagFolderForCustomTag(TagHandler.CustomVisibleTag, filteredVisiblePairs, allVisiblePairs));
         }
 
+        // auto-paused players standing nearby; AutoPauseService refreshes the list when that changes
+        var autoPauses = _playerPerformanceConfigService.Current.AutoPauses;
+        HashSet<string> nearbyAutoPaused;
+        lock (autoPauses) nearbyAutoPaused = autoPauses.Where(e => e.Value.Nearby).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        bool FilterNearbyAutoPaused(KeyValuePair<Pair, List<GroupFullInfoDto>> u)
+            => u.Key.IsPaused && nearbyAutoPaused.Contains(TimedPauseService.Key(u.Key.ServerIndex, u.Key.UserData.UID));
+        drawFolders.Add(_drawEntityFactory.CreateDrawTagFolderForCustomTag(TagHandler.CustomAutoPausedTag,
+            BasicSortedDictionary(filteredPairs.Where(FilterNearbyAutoPaused)), ImmutablePairList(allPairs.Where(FilterNearbyAutoPaused))));
+
         List<IDrawFolder> groupFolders = new();
         foreach (var group in _pairManager.GroupPairs.Select(g => g.Key).OrderBy(g => g.GroupFullInfo.GroupAliasOrGID, StringComparer.OrdinalIgnoreCase))
         {
