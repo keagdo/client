@@ -157,6 +157,17 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         }
     }
 
+    public bool CanSendPairRequestByIdent(ServerIndex index)
+    {
+        var client = GetClientForServer(index);
+        return client?._serverState == ServerState.Connected && client.SupportsPairRequestByIdent;
+    }
+
+    public Task SendPairRequestByIdent(ServerIndex index, string hashedCid)
+    {
+        return GetClientForServer(index)?.SendPairRequestByIdent(hashedCid) ?? throw new InvalidOperationException("Not connected");
+    }
+
     public bool IsServerConnecting(ServerIndex index)
     {
         return GetServerState(index) == ServerState.Connecting;

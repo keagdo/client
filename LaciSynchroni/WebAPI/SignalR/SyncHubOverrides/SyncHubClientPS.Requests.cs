@@ -172,6 +172,13 @@ internal partial class SyncHubClientPS
         else TakePending(ref _pendingGroupInvites, i => i.RequestId, msg.Id);
     }
 
+    public override bool SupportsPairRequestByIdent => true;
+    public override async Task SendPairRequestByIdent(string hashedCid)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Not connected");
+        await _connection!.SendAsync("UserMakePairRequest", new UserPairRequestDtoPS(RequestTargetIdent: hashedCid)).ConfigureAwait(false);
+    }
+
     private async Task AcceptGroupInviteAsync(GroupJoinInviteDtoPS invite)
     {
         // The invite's RequestId works as the syncshell password

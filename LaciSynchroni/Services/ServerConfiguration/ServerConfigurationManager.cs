@@ -1,4 +1,5 @@
-﻿using Dalamud.Utility;
+﻿using Dalamud.Game.Text;
+using Dalamud.Utility;
 using LaciSynchroni.Common.Routes;
 using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.SyncConfiguration;
@@ -177,6 +178,33 @@ public class ServerConfigurationManager
     public string GetServerNameByIndex(int index)
     {
         return GetServerByIndex(index).ServerName;
+    }
+
+    /// <summary>
+    /// Icon shown before a server's context menu entries, so the entries of each server can be told apart.
+    /// Uses the server's "DTR notification icon" when one is set; otherwise the boxed first letter of the
+    /// server name, falling back to a boxed 'M' when the name doesn't start with A-Z.
+    /// </summary>
+    public SeIconChar GetContextMenuPrefix(int serverIndex)
+    {
+        try
+        {
+            var server = GetServerByIndex(serverIndex);
+            if (server.ServerIcon is { } icon) return (SeIconChar)icon;
+
+            var name = server.ServerName;
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                var first = char.ToUpperInvariant(name.TrimStart()[0]);
+                if (first is >= 'A' and <= 'Z') return SeIconChar.BoxedLetterA + (first - 'A');
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not get server config for context menu prefix of server {index}", serverIndex);
+        }
+
+        return SeIconChar.BoxedLetterM;
     }
     
     public ServerStorage GetServerByIndex(int idx)

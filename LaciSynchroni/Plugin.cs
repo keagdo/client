@@ -141,6 +141,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 s.GetRequiredService<SyncMediator>(), s.GetRequiredService<PairManager>(), s.GetRequiredService<ApiController>(), s.GetRequiredService<ServerConfigurationManager>()));
             collection.AddSingleton(s => new PairManager(s.GetRequiredService<ILogger<PairManager>>(), s.GetRequiredService<PairFactory>(),
                 s.GetRequiredService<SyncConfigService>(), s.GetRequiredService<ServerConfigurationManager>(), s.GetRequiredService<SyncMediator>(), contextMenu));
+            collection.AddSingleton(s => new PairRequestContextMenu(s.GetRequiredService<ILogger<PairRequestContextMenu>>(), contextMenu,
+                s.GetRequiredService<ApiController>(), s.GetRequiredService<PairManager>(), s.GetRequiredService<ServerConfigurationManager>(),
+                s.GetRequiredService<SyncConfigService>(), s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SyncMediator>(), clientState));
             collection.AddSingleton<RedrawManager>();
             collection.AddSingleton((s) => new IpcCallerPenumbra(s.GetRequiredService<ILogger<IpcCallerPenumbra>>(), pluginInterface,
                 s.GetRequiredService<DalamudUtilService>(), s.GetRequiredService<SyncMediator>(), s.GetRequiredService<RedrawManager>()));
@@ -273,6 +276,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             collection.AddHostedService(p => p.GetRequiredService<DalamudUtilService>());
             collection.AddHostedService(p => p.GetRequiredService<PerformanceCollectorService>());
             collection.AddHostedService(p => p.GetRequiredService<DtrEntry>());
+            collection.AddHostedService(p => p.GetRequiredService<PairRequestContextMenu>());
             collection.AddHostedService(p => p.GetRequiredService<EventAggregator>());
             collection.AddHostedService(p => p.GetRequiredService<IpcProvider>());
             collection.AddHostedService(p => p.GetRequiredService<LaciPlugin>());
