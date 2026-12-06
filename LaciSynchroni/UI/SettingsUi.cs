@@ -1167,6 +1167,13 @@ public class SettingsUi : WindowMediatorSubscriberBase
             }
             _uiShared.DrawHelpText("When enabled, will automatically pause all players regardless of preferred permissions that exceed thresholds defined below." + UiSharedService.TooltipSeparator +
                 "Warning: this will not automatically unpause those people again, you will have to do this manually.");
+            var notifyOnAutoPause = _playerPerformanceConfigService.Current.NotifyOnAutoPause;
+            if (ImGui.Checkbox("Show a message when a player is automatically paused", ref notifyOnAutoPause))
+            {
+                _playerPerformanceConfigService.Current.NotifyOnAutoPause = notifyOnAutoPause;
+                _playerPerformanceConfigService.Save();
+            }
+            _uiShared.DrawHelpText("When disabled, players are still paused automatically, but no warning is printed. The pause is still recorded in the event viewer.");
             var vramAuto = _playerPerformanceConfigService.Current.VRAMSizeAutoPauseThresholdMiB;
             var trisAuto = _playerPerformanceConfigService.Current.TrisAutoPauseThresholdThousands;
             ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
