@@ -1109,7 +1109,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
             _playerPerformanceConfigService.Current.WarnOnExceedingThresholds = warnOnExceedingThresholds;
             _playerPerformanceConfigService.Save();
         }
-        _uiShared.DrawHelpText("Laci will print a warning in chat once per session of meeting those people. Will not warn on players with preferred permissions.");
+        _uiShared.DrawHelpText("Laci will print a warning in chat once per session of meeting those people. Will not warn on players with preferred permissions." + Environment.NewLine
+            + "Also warns about players taller than the warning height threshold below.");
         using (ImRaii.Disabled(!warnOnExceedingThresholds && !showPerformanceIndicator))
         {
             using var indent = ImRaii.PushIndent();
@@ -1120,6 +1121,27 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 _playerPerformanceConfigService.Save();
             }
             _uiShared.DrawHelpText("Laci will also print warnings and show performance indicator for players where you enabled preferred permissions. If warning in general is disabled, this will not produce any warnings.");
+        }
+        var perf = _playerPerformanceConfigService.Current;
+        using (ImRaii.Disabled(!perf.AutoPausePlayersExceedingThresholds && !warnOnExceedingThresholds))
+        {
+            bool useFixed = perf.HeightThresholdUseFixedHeight;
+            ImGui.TextUnformatted("Height thresholds:");
+            ImGui.SameLine();
+            if (ImGui.RadioButton("Relative to race", !useFixed)) { perf.HeightThresholdUseFixedHeight = false; _playerPerformanceConfigService.Save(); }
+            ImGui.SameLine();
+            if (ImGui.RadioButton("Fixed height", useFixed)) { perf.HeightThresholdUseFixedHeight = true; _playerPerformanceConfigService.Save(); }
+            _uiShared.DrawHelpText("Height is worked out from their Glamourer appearance, Penumbra racial scaling (RSP) mods and Customize+ root scaling." + UiSharedService.TooltipSeparator
+                + "Relative to race: a percentage of the tallest height the game allows for the player's race and gender (100% = height slider at maximum without mods)." + Environment.NewLine
+                + "Fixed height: the same height limit for every race.");
+            ImGui.SameLine();
+            bool showFeet = perf.HeightThresholdShowFeet;
+            if (ImGui.Checkbox("Use feet and inches", ref showFeet))
+            {
+                perf.HeightThresholdShowFeet = showFeet;
+                _playerPerformanceConfigService.Save();
+            }
+            _uiShared.DrawHelpText("Shows heights in feet and inches instead of cm, in these settings and in notifications.");
         }
         using (ImRaii.Disabled(!showPerformanceIndicator && !warnOnExceedingThresholds))
         {
@@ -1145,6 +1167,9 @@ public class SettingsUi : WindowMediatorSubscriberBase
             ImGui.Text("(thousand triangles)");
             _uiShared.DrawHelpText("Limit in approximate used triangles from mods to trigger warning or performance indicator on UI." + UiSharedService.TooltipSeparator
                 + "Default: 165 thousand");
+            DrawHeightThreshold("Warning height threshold", perf.HeightWarningThresholdPercent, perf.HeightWarningFixedCm,
+                v => perf.HeightWarningThresholdPercent = v, v => perf.HeightWarningFixedCm = v, 150, 275,
+                "Players taller than this trigger a warning (not the performance indicator).");
         }
         ImGui.Dummy(new Vector2(10));
         bool autoPause = _playerPerformanceConfigService.Current.AutoPausePlayersExceedingThresholds;
@@ -1154,7 +1179,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
             _playerPerformanceConfigService.Current.AutoPausePlayersExceedingThresholds = autoPause;
             _playerPerformanceConfigService.Save();
         }
-        _uiShared.DrawHelpText("When enabled, it will automatically pause all players without preferred permissions that exceed the thresholds defined below." + Environment.NewLine
+        _uiShared.DrawHelpText("When enabled, it will automatically pause all players without preferred permissions that exceed the VRAM, triangle or height thresholds defined below." + Environment.NewLine
             + "Will print a warning in chat when a player got paused automatically."
             + UiSharedService.TooltipSeparator + "Warning: this will not automatically unpause those people again, you will have to do this manually.");
         using (ImRaii.Disabled(!autoPause))
@@ -1189,6 +1214,17 @@ public class SettingsUi : WindowMediatorSubscriberBase
             ImGui.Text("(thousand triangles)");
             _uiShared.DrawHelpText("When a loading in player and their triangle count exceeds this amount, automatically pauses the synced player." + UiSharedService.TooltipSeparator
                 + "Default: 250 thousand");
+            DrawHeightThreshold("Auto Pause height threshold", perf.HeightAutoPauseThresholdPercent, perf.HeightThresholdFixedCm,
+                v => perf.HeightAutoPauseThresholdPercent = v, v => perf.HeightThresholdFixedCm = v, 200, 350,
+                "Players taller than this are automatically paused.");
+            int[] durations = [0, 30, 60, 240, 480];
+            ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+            _uiShared.DrawCombo("Height pause duration", durations,
+                m => m == 0 ? "Until I unpause them" : PlayerPerformanceService.FormatMinutes(m),
+                m => { perf.HeightAutoPauseMinutes = m; _playerPerformanceConfigService.Save(); },
+                perf.HeightAutoPauseMinutes);
+            _uiShared.DrawHelpText("How long a player stays paused after a height auto pause. When the time runs out they are unpaused, and paused again if they are still too tall." + Environment.NewLine
+                + "Timed pauses carry over a plugin restart; if the time runs out while you're offline, they are unpaused once you connect.");
         }
         ImGui.Dummy(new Vector2(10));
         _uiShared.BigText("Whitelisted UIDs");
@@ -1234,6 +1270,52 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 _selectedEntry = -1;
                 _playerPerformanceConfigService.Save();
             }
+        }
+    }
+
+    private void DrawHeightThreshold(string label, int percent, int cm, Action<int> setPercent, Action<int> setCm, int defaultPercent, int defaultCm, string help)
+    {
+        var perf = _playerPerformanceConfigService.Current;
+        using var id = ImRaii.PushId(label);
+        ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
+        if (!perf.HeightThresholdUseFixedHeight)
+        {
+            if (ImGui.InputInt(label, ref percent))
+            {
+                setPercent(Math.Max(100, percent));
+                _playerPerformanceConfigService.Save();
+            }
+            ImGui.SameLine();
+            ImGui.Text("(% of max vanilla height)");
+            _uiShared.DrawHelpText(help + UiSharedService.TooltipSeparator + $"Default: {defaultPercent}%");
+        }
+        else if (!perf.HeightThresholdShowFeet)
+        {
+            if (ImGui.InputInt(label, ref cm))
+            {
+                setCm(Math.Max(1, cm));
+                _playerPerformanceConfigService.Save();
+            }
+            ImGui.SameLine();
+            ImGui.Text("(cm)");
+            _uiShared.DrawHelpText(help + UiSharedService.TooltipSeparator + $"Default: {defaultCm} cm");
+        }
+        else
+        {
+            int totalInches = (int)MathF.Round(cm / 2.54f);
+            int feet = totalInches / 12, inches = totalInches % 12;
+            bool changed = ImGui.InputInt("ft", ref feet);
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
+            changed |= ImGui.InputInt("in", ref inches);
+            if (changed)
+            {
+                setCm(Math.Max(1, (int)MathF.Round((Math.Max(0, feet) * 12 + Math.Clamp(inches, 0, 11)) * 2.54f)));
+                _playerPerformanceConfigService.Save();
+            }
+            ImGui.SameLine();
+            ImGui.Text(label);
+            _uiShared.DrawHelpText(help + UiSharedService.TooltipSeparator + $"Default: {LaciSynchroni.Interop.CharacterHeight.Format(defaultCm, true)}");
         }
     }
 
