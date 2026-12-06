@@ -117,6 +117,11 @@ public class SettingsUi : WindowMediatorSubscriberBase
         };
 
         Mediator.Subscribe<OpenSettingsUiMessage>(this, (_) => Toggle());
+        // only saves made by the Performance tab count; the plugin also saves this config on its own
+        _playerPerformanceConfigService.ConfigSave += (_, _) =>
+        {
+            if (_drawingPerformance) Mediator.Publish(new PerformanceSettingsChangedMessage());
+        };
         Mediator.Subscribe<SwitchToIntroUiMessage>(this, (_) => IsOpen = false);
         Mediator.Subscribe<CutsceneStartMessage>(this, (_) => UiSharedService_GposeStart());
         Mediator.Subscribe<CutsceneEndMessage>(this, (_) => UiSharedService_GposeEnd());
@@ -147,6 +152,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         base.OnClose();
     }
+
+    private bool _drawingPerformance;
 
     protected override void DrawInternal()
     {
@@ -1158,7 +1165,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
         _uiShared.DrawHelpText("When enabled, it will automatically pause all players without preferred permissions that exceed the thresholds defined below." + Environment.NewLine
             + "Will print a warning in chat when a player got paused automatically."
-            + UiSharedService.TooltipSeparator + "Warning: this will not automatically unpause those people again, you will have to do this manually.");
+            + UiSharedService.TooltipSeparator + "Players paused this way are unpaused again when you raise a threshold past their values or turn auto pause off.");
         bool autoPauseHeight = _playerPerformanceConfigService.Current.AutoPausePlayersExceedingHeightThreshold;
         using (ImRaii.Disabled(!autoPause && !autoPauseHeight))
         {
@@ -1196,6 +1203,13 @@ public class SettingsUi : WindowMediatorSubscriberBase
             ImGui.Text("(thousand triangles)");
             _uiShared.DrawHelpText("When a loading in player and their triangle count exceeds this amount, automatically pauses the synced player." + UiSharedService.TooltipSeparator
                 + "Default: 250 thousand");
+            int[] thresholdDurations = [0, 30, 60, 240, 480];
+            ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+            _uiShared.DrawCombo("Pause duration##threshold", thresholdDurations,
+                m => m == 0 ? "Until I unpause them" : PlayerPerformanceService.FormatMinutes(m),
+                m => { _playerPerformanceConfigService.Current.ThresholdAutoPauseMinutes = m; _playerPerformanceConfigService.Save(); },
+                _playerPerformanceConfigService.Current.ThresholdAutoPauseMinutes);
+            _uiShared.DrawHelpText("How long a player stays paused after a VRAM or triangle auto pause. When the time runs out they are unpaused, and paused again if they still exceed a threshold.");
         }
         ImGui.Dummy(new Vector2(10));
         _uiShared.BigText("Height");
@@ -1287,6 +1301,23 @@ public class SettingsUi : WindowMediatorSubscriberBase
         ImGui.Dummy(new Vector2(5));
         UiSharedService.TextWrapped("Players in the height whitelist below are ignored by the height check only. The main whitelist further down also applies.");
         DrawUidWhitelist("height", perf.UIDsToIgnoreForHeight, ref _uidToAddForHeightIgnore, ref _selectedHeightEntry);
+        ImGui.Dummy(new Vector2(10));
+        _uiShared.BigText("Auto pause exceptions");
+        int[] allowDurations = [15, 30, 60, 120, 240];
+        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+        _uiShared.DrawCombo("\"Allow for\" duration", allowDurations, PlayerPerformanceService.FormatMinutes,
+            m => { perf.AllowForMinutes = m; _playerPerformanceConfigService.Save(); }, perf.AllowForMinutes);
+        _uiShared.DrawHelpText("\"Allow for\" (clock button on an auto-paused player, or their menu) unpauses that player and doesn't auto pause them again for this long.");
+        int[] graceDurations = [0, 5, 15, 30, 60];
+        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+        _uiShared.DrawCombo("Grace period after unpausing by hand", graceDurations,
+            m => m == 0 ? "Off" : PlayerPerformanceService.FormatMinutes(m),
+            m => { perf.AutoPauseGraceMinutes = m; _playerPerformanceConfigService.Save(); }, perf.AutoPauseGraceMinutes);
+        _uiShared.DrawHelpText("When you unpause an auto-paused player yourself, they aren't auto paused again for this long.");
+        if (_uiShared.IconTextButton(FontAwesomeIcon.Play, "Unpause everyone you've paused") && UiSharedService.CtrlPressed())
+            Mediator.Publish(new UnpauseAllPausedPairsMessage());
+        UiSharedService.AttachToolTip("Hold CTRL and click. Unpauses every player you've paused, on all connected servers, including the ones you paused by hand."
+            + UiSharedService.TooltipSeparator + "Anyone still over your auto pause limits is paused again when their data loads.");
         ImGui.Dummy(new Vector2(10));
         _uiShared.BigText("Whitelisted UIDs");
         UiSharedService.TextWrapped("The entries in the list below will be ignored for all warnings and auto pause operations.");
@@ -2216,7 +2247,12 @@ public class SettingsUi : WindowMediatorSubscriberBase
             if (tabBar.Success)
             {
                 _uiShared.CreateTabItem("General", DrawGeneral);
-                _uiShared.CreateTabItem("Performance", DrawPerformance);
+                _uiShared.CreateTabItem("Performance", () =>
+                {
+                    _drawingPerformance = true;
+                    try { DrawPerformance(); }
+                    finally { _drawingPerformance = false; }
+                });
                 _uiShared.CreateTabItem("Storage", DrawFileStorageSettings);
                 _uiShared.CreateTabItem("Transfers", DrawCurrentTransfers);
                 _uiShared.CreateTabItem("Service Settings", DrawServerConfiguration);

@@ -1,4 +1,6 @@
-﻿namespace LaciSynchroni.SyncConfiguration.Configurations;
+﻿using LaciSynchroni.SyncConfiguration.Models;
+
+namespace LaciSynchroni.SyncConfiguration.Configurations;
 
 public class PlayerPerformanceConfig : ISyncConfiguration
 {
@@ -25,6 +27,15 @@ public class PlayerPerformanceConfig : ISyncConfiguration
     // "serverIndex|UID" -> when to unpause (UTC)
     public Dictionary<string, DateTime> TimedPauses { get; set; } = new(StringComparer.Ordinal);
     public List<string> UIDsToIgnore { get; set; } = new();
+    // 0 = paused until unpaused by hand
+    public int ThresholdAutoPauseMinutes { get; set; } = 0;
+    public int AllowForMinutes { get; set; } = 30;
+    // 0 = off
+    public int AutoPauseGraceMinutes { get; set; } = 0;
+    // "serverIndex|UID" -> the automatic pause currently in effect
+    public Dictionary<string, AutoPauseEntry> AutoPauses { get; set; } = new(StringComparer.Ordinal);
+    // "serverIndex|UID" -> no automatic pause until (UTC); set by "Allow for" and the grace period
+    public Dictionary<string, DateTime> AutoPauseExemptUntil { get; set; } = new(StringComparer.Ordinal);
 
     public bool ShowPlayerPerformanceInMainUi { get; set; } = true;
 }

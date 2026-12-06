@@ -416,6 +416,17 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _ = DownloadAndApplyCharacterAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, downloadToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Runs the auto-pause checks again on the data already received, without reapplying it.
+    /// </summary>
+    public async Task RecheckPauseThresholdsAsync()
+    {
+        var data = _cachedData;
+        if (data == null) return;
+        if (!_playerPerformanceService.CheckHeightAutoPauseThreshold(this, data)) return;
+        await _playerPerformanceService.CheckBothThresholds(this, data).ConfigureAwait(false);
+    }
+
     private Task? _pairDownloadTask;
 
     private async Task DownloadAndApplyCharacterAsync(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData,

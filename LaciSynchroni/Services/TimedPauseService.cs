@@ -1,4 +1,4 @@
-using LaciSynchroni.PlayerData.Pairs;
+﻿using LaciSynchroni.PlayerData.Pairs;
 using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.SyncConfiguration;
 using Microsoft.Extensions.Hosting;
@@ -60,6 +60,8 @@ public class TimedPauseService : DisposableMediatorSubscriberBase, IHostedServic
                 if (pair.IsPaused)
                 {
                     Logger.LogInformation("Timed pause for {uid} on server {server} ran out, unpausing", parts[1], serverIndex);
+                    // ours, not a manual unpause: no grace period
+                    lock (_configService.Current.AutoPauses) _configService.Current.AutoPauses.Remove(key);
                     Mediator.Publish(new UnpauseMessage(serverIndex, pair.UserData));
                 }
                 done.Add(key);

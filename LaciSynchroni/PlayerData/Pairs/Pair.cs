@@ -191,6 +191,8 @@ public class Pair
         CachedPlayer.ApplyCharacterData(Guid.NewGuid(), RemoveNotSyncedFiles(LastReceivedCharacterData.DeepClone())!, forced);
     }
 
+    public Task RecheckPauseThresholdsAsync() => CachedPlayer?.RecheckPauseThresholdsAsync() ?? Task.CompletedTask;
+
     public void CreateCachedPlayer(OnlineUserIdentDto? dto = null)
     {
         try
