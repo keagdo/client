@@ -203,13 +203,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
 
     public Task CyclePauseAsync(ServerIndex serverIndex, UserData userData)
     {
-        var cts = new CancellationTokenSource();
-        cts.CancelAfter(TimeSpan.FromSeconds(5));
-        _ = Task.Run(async () =>
-        {
-            await GetOrCreateForServer(serverIndex).CyclePauseAsync(serverIndex, userData).ConfigureAwait(false);
-        }, cts.Token);
-        return Task.CompletedTask;
+        // Use the existing client: GetOrCreateForServer disposes it, which disconnects from the service.
+        return GetClientForServer(serverIndex)?.CyclePauseAsync(serverIndex, userData) ?? Task.CompletedTask;
     }
 
     private SyncHubClient CreateNewClient(ServerIndex serverIndex)
