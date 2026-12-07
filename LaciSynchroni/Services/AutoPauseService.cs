@@ -87,7 +87,13 @@ public sealed class AutoPauseService : DisposableMediatorSubscriberBase, IHosted
         foreach (var pair in _pairManager.GetOnlineUserPairsAcrossAllServers().Where(p => p.IsVisible))
         {
             token.ThrowIfCancellationRequested();
-            try { await pair.RecheckPauseThresholdsAsync().ConfigureAwait(false); }
+            try
+            {
+                // a filtered player is applied or reverted right away: spread those out like the unpauses below
+                if (await pair.RecheckPauseThresholdsAsync().ConfigureAwait(false))
+                    await Task.Delay(UnpauseSpacing, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex) { Logger.LogWarning(ex, "Pause threshold re-check failed for {pair}", pair.UserData.AliasOrUID); }
         }
 
@@ -100,9 +106,11 @@ public sealed class AutoPauseService : DisposableMediatorSubscriberBase, IHosted
                 entry.RecheckWhenConnected = true; // server not connected: decide once it is
                 continue;
             }
-            if (!pair.IsPaused || _performanceService.StillExceeds(entry, pair)) continue;
+            bool filter = _performanceService.FilterInsteadOfPausing;
+            if (!pair.IsPaused || (!filter && _performanceService.StillExceeds(entry, pair))) continue;
 
-            Unpause(key, entry, pair, "no longer exceeds your auto pause settings");
+            // in filter mode nobody stays paused: their data is filtered once it arrives
+            Unpause(key, entry, pair, filter ? "filtered instead of paused" : "no longer exceeds your auto pause settings");
             await Task.Delay(UnpauseSpacing, token).ConfigureAwait(false); // spread out the downloads and redraws that follow
         }
     }
@@ -134,7 +142,9 @@ public sealed class AutoPauseService : DisposableMediatorSubscriberBase, IHosted
                 if (entry.RecheckWhenConnected)
                 {
                     entry.RecheckWhenConnected = false;
-                    if (!_performanceService.StillExceeds(entry, pair))
+                    if (_performanceService.FilterInsteadOfPausing)
+                        Unpause(key, entry, pair, "filtered instead of paused");
+                    else if (!_performanceService.StillExceeds(entry, pair))
                         Unpause(key, entry, pair, "no longer exceeds your auto pause settings");
                 }
             }

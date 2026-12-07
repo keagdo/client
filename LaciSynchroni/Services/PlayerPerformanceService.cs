@@ -145,14 +145,15 @@ public class PlayerPerformanceService
         if (CheckForThreshold(config.AutoPausePlayersExceedingThresholds, config.TrisAutoPauseThresholdThousands * 1000,
             triUsage, config.AutoPausePlayersWithPreferredPermissionsExceedingThresholds, isPrefPerm))
         {
-            _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) automatically paused",
+            if (!AlreadyFiltered(pairHandler))
+            _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) {Paused}",
                 $"Player {pair.PlayerName} ({pair.UserData.AliasOrUID}) exceeded your configured triangle auto pause threshold (" +
                 $"{triUsage}/{config.TrisAutoPauseThresholdThousands * 1000} triangles)" +
-                $" and has been automatically paused.",
+                $" and has been {Paused}.",
                 NotificationType.Warning));
 
             _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
-                $"Exceeds triangle threshold: automatically paused ({triUsage}/{config.TrisAutoPauseThresholdThousands * 1000} triangles)")));
+                $"Exceeds triangle threshold: {Paused} ({triUsage}/{config.TrisAutoPauseThresholdThousands * 1000} triangles)")));
 
             AutoPause(pairHandler, charaData, AutoPauseReason.Triangles, config.ThresholdAutoPauseMinutes, pair.LastAppliedApproximateVRAMBytes, triUsage);
 
@@ -222,16 +223,17 @@ public class PlayerPerformanceService
         if (CheckForThreshold(config.AutoPausePlayersExceedingThresholds, config.VRAMSizeAutoPauseThresholdMiB * 1024 * 1024,
             vramUsage, config.AutoPausePlayersWithPreferredPermissionsExceedingThresholds, isPrefPerm))
         {
-            _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) automatically paused",
+            if (!AlreadyFiltered(pairHandler))
+            _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) {Paused}",
                 $"Player {pair.PlayerName} ({pair.UserData.AliasOrUID}) exceeded your configured VRAM auto pause threshold (" +
                 $"{UiSharedService.ByteToString(vramUsage, addSuffix: true)}/{config.VRAMSizeAutoPauseThresholdMiB}MiB)" +
-                $" and has been automatically paused.",
+                $" and has been {Paused}.",
                 NotificationType.Warning));
 
             AutoPause(pairHandler, charaData, AutoPauseReason.Vram, config.ThresholdAutoPauseMinutes, vramUsage, null);
 
             _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
-                $"Exceeds VRAM threshold: automatically paused ({UiSharedService.ByteToString(vramUsage, addSuffix: true)}/{config.VRAMSizeAutoPauseThresholdMiB} MiB)")));
+                $"Exceeds VRAM threshold: {Paused} ({UiSharedService.ByteToString(vramUsage, addSuffix: true)}/{config.VRAMSizeAutoPauseThresholdMiB} MiB)")));
 
             return false;
         }
@@ -291,14 +293,14 @@ public class PlayerPerformanceService
         string details = Details(config.HeightAutoPauseThresholdPercent, config.HeightThresholdFixedCm);
 
         int minutes = config.ThresholdAutoPauseMinutes;
-        string durationText = minutes > 0 ? $"for {FormatMinutes(minutes)}" : "until you unpause them";
-        if (config.NotifyOnAutoPause)
-            _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) automatically paused",
+        string durationText = config.FilterInsteadOfPausing ? string.Empty : minutes > 0 ? $" for {FormatMinutes(minutes)}" : " until you unpause them";
+        if (config.NotifyOnAutoPause && !AlreadyFiltered(pairHandler))
+            _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) {Paused}",
                 $"Player {pair.PlayerName} ({pair.UserData.AliasOrUID}) is taller than your configured height auto pause threshold ({details}) " +
-                $"and has been automatically paused {durationText}.",
+                $"and has been {Paused}{durationText}.",
                 NotificationType.Warning));
         _mediator.Publish(new EventMessage(new Event(pair.PlayerName, pair.UserData, nameof(PlayerPerformanceService), EventSeverity.Warning,
-            $"Exceeds height threshold: automatically paused {durationText} ({details})")));
+            $"Exceeds height threshold: {Paused}{durationText} ({details})")));
 
         AutoPause(pairHandler, charaData, AutoPauseReason.Height, minutes, null, null);
         return false;
@@ -326,6 +328,8 @@ public class PlayerPerformanceService
     private void AutoPause(PairHandler pairHandler, CharacterData charaData, AutoPauseReason reason, int minutes, long? vramBytes, long? triangles)
     {
         var config = _playerPerformanceConfigService.Current;
+        // filter mode: no server pause, the PairHandler keeps them vanilla and they stay synced both ways
+        if (config.FilterInsteadOfPausing) return;
         var pair = pairHandler.Pair;
         var key = TimedPauseService.Key(pair.ServerIndex, pair.UserData.UID);
         var height = MeasureHeight(charaData);
@@ -388,6 +392,13 @@ public class PlayerPerformanceService
             && (!isPrefPerm || prefPermToo)
             && HeightExceeds(cm, percent);
     }
+
+    public bool FilterInsteadOfPausing => _playerPerformanceConfigService.Current.FilterInsteadOfPausing;
+
+    private string Paused => _playerPerformanceConfigService.Current.FilterInsteadOfPausing ? "filtered (kept vanilla)" : "automatically paused";
+
+    // a filtered player keeps sending data: only announce the first time
+    private bool AlreadyFiltered(PairHandler pairHandler) => _playerPerformanceConfigService.Current.FilterInsteadOfPausing && pairHandler.IsFiltered;
 
     public static string FormatMinutes(int minutes) => minutes % 60 == 0 ? $"{minutes / 60} hour(s)" : $"{minutes} minutes";
 

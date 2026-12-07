@@ -1199,6 +1199,16 @@ public class SettingsUi : WindowMediatorSubscriberBase
             }
             _uiShared.DrawHelpText("When enabled, will automatically pause all players regardless of preferred permissions that exceed thresholds defined below." + UiSharedService.TooltipSeparator +
                 "Warning: this will not automatically unpause those people again, you will have to do this manually.");
+            bool filterInsteadOfPausing = _playerPerformanceConfigService.Current.FilterInsteadOfPausing;
+            if (ImGui.Checkbox("Filter, don't Pause", ref filterInsteadOfPausing))
+            {
+                _playerPerformanceConfigService.Current.FilterInsteadOfPausing = filterInsteadOfPausing;
+                _playerPerformanceConfigService.Save();
+            }
+            _uiShared.DrawHelpText("Keeps players who exceed the limits vanilla, while still sharing your info with them." + UiSharedService.TooltipSeparator
+                + "Height and VRAM are checked before anything is downloaded; if those fit, their files are downloaded and triangles are checked too." + Environment.NewLine
+                + "Nobody is paused, so they still see you, and they are shown as soon as their data fits your limits again." + Environment.NewLine
+                + "Players auto paused before you turned this on are unpaused and filtered instead.");
             var vramAuto = _playerPerformanceConfigService.Current.VRAMSizeAutoPauseThresholdMiB;
             var trisAuto = _playerPerformanceConfigService.Current.TrisAutoPauseThresholdThousands;
             ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);

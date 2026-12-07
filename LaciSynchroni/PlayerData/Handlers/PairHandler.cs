@@ -38,6 +38,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private Guid _applicationId;
     private Task? _applicationTask;
     private CharacterData? _cachedData = null;
+    // "Filter, don't Pause": the latest data that failed the limits, and whether the player is currently held vanilla
+    private CharacterData? _filteredData;
+    private bool _keptVanilla;
     private GameObjectHandler? _charaHandler;
     private readonly Dictionary<ObjectKind, Guid?> _customizeIds = [];
     private CombatData? _dataReceivedInDowntime;
@@ -139,6 +142,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         }
     }
 
+    public bool IsFiltered => _filteredData != null;
     public long LastAppliedDataBytes { get; private set; }
     public Pair Pair { get; private set; }
     public nint PlayerCharacter => _charaHandler?.Address ?? nint.Zero;
@@ -418,13 +422,59 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     /// <summary>
     /// Runs the auto-pause checks again on the data already received, without reapplying it.
+    /// A filtered player goes through the normal path again instead (applied if they now fit), and a player who now
+    /// exceeds the limits in filter mode is reverted to vanilla. Returns true when one of those two happened.
     /// </summary>
-    public async Task RecheckPauseThresholdsAsync()
+    public async Task<bool> RecheckPauseThresholdsAsync()
     {
+        if (_filteredData is { } filtered)
+        {
+            ApplyCharacterData(Guid.NewGuid(), filtered, forceApplyCustomization: true);
+            return true;
+        }
         var data = _cachedData;
-        if (data == null) return;
-        if (!_playerPerformanceService.CheckHeightAutoPauseThreshold(this, data)) return;
-        await _playerPerformanceService.CheckBothThresholds(this, data).ConfigureAwait(false);
+        if (data == null) return false;
+        if (_playerPerformanceService.CheckHeightAutoPauseThreshold(this, data)
+            && await _playerPerformanceService.CheckBothThresholds(this, data).ConfigureAwait(false))
+            return false;
+        return await FilterIfEnabledAsync(Guid.NewGuid(), data).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// "Filter, don't Pause": a check failed, so keep the player vanilla instead of pausing them on the server.
+    /// They stay synced both ways; their next data that fits the limits is applied in full.
+    /// </summary>
+    private async Task<bool> FilterIfEnabledAsync(Guid applicationBase, CharacterData charaData)
+    {
+        if (!_playerPerformanceService.FilterInsteadOfPausing) return false;
+
+        _filteredData = charaData;
+        bool wasApplied = _cachedData != null;
+        _cachedData = null; // so the first data that fits is applied in full, not only what changed
+        if (_keptVanilla) return false;
+        _keptVanilla = true;
+        Mediator.Publish(new RefreshUiMessage());
+        if (!wasApplied) return false; // nothing of theirs on screen yet
+
+        _applicationCancellationTokenSource = _applicationCancellationTokenSource?.CancelRecreate() ?? new CancellationTokenSource();
+        var token = _applicationCancellationTokenSource.Token;
+        var name = PlayerName;
+        if (string.IsNullOrEmpty(name) || _charaHandler == null) return false;
+
+        Logger.LogDebug("[BASE-{appBase}] Filtering {this}: reverting to vanilla", applicationBase, this);
+        try
+        {
+            await _ipcManager.Penumbra.SetTemporaryModsAsync(Logger, applicationBase, _penumbraCollection, []).ConfigureAwait(false);
+            await _ipcManager.Penumbra.SetManipulationDataAsync(Logger, applicationBase, _penumbraCollection, string.Empty).ConfigureAwait(false);
+            LastAppliedDataBytes = -1;
+            foreach (var kind in charaData.GlamourerData.Keys.Append(ObjectKind.Player).Distinct())
+                await RevertCustomizationDataAsync(kind, name, applicationBase, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException)
+        {
+            Logger.LogDebug(ex, "[BASE-{appBase}] Reverting {this} to vanilla was interrupted", applicationBase, this);
+        }
+        return true;
     }
 
     private Task? _pairDownloadTask;
@@ -436,7 +486,10 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
         // before any download: height needs only Glamourer/meta data, not the mod files
         if (!_playerPerformanceService.CheckHeightAutoPauseThreshold(this, charaData))
+        {
+            await FilterIfEnabledAsync(applicationBase, charaData).ConfigureAwait(false);
             return;
+        }
 
         if (updateModdedPaths)
         {
@@ -460,6 +513,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 if (!_playerPerformanceService.ComputeAndAutoPauseOnVRAMUsageThresholds(this, charaData, toDownloadFiles))
                 {
                     _downloadManager.ClearDownload();
+                    await FilterIfEnabledAsync(applicationBase, charaData).ConfigureAwait(false);
                     return;
                 }
 
@@ -484,7 +538,19 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             }
 
             if (!await _playerPerformanceService.CheckBothThresholds(this, charaData).ConfigureAwait(false))
+            {
+                await FilterIfEnabledAsync(applicationBase, charaData).ConfigureAwait(false);
                 return;
+            }
+        }
+
+        if (_filteredData != null)
+        {
+            _filteredData = null;
+            _keptVanilla = false;
+            Mediator.Publish(new EventMessage(new Event(PlayerName, Pair.UserData, GetType().Name, EventSeverity.Informational,
+                "No longer filtered: within your limits again")));
+            Mediator.Publish(new RefreshUiMessage());
         }
 
         downloadToken.ThrowIfCancellationRequested();
@@ -600,13 +666,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             Guid appData = Guid.NewGuid();
             IsVisible = true;
-            if (_cachedData != null)
+            // a filtered player is checked again each time they come into view
+            var dataToApply = _cachedData ?? _filteredData;
+            if (dataToApply != null)
             {
                 Logger.LogTrace("[BASE-{appBase}] {this} visibility changed, now: {visi}, cached data exists", appData, this, IsVisible);
 
                 _ = Task.Run(() =>
                 {
-                    ApplyCharacterData(appData, _cachedData!, forceApplyCustomization: true);
+                    ApplyCharacterData(appData, dataToApply, forceApplyCustomization: true);
                 });
             }
             else

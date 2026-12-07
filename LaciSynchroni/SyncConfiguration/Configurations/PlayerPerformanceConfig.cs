@@ -12,6 +12,8 @@ public class PlayerPerformanceConfig : ISyncConfiguration
     public int TrisWarningThresholdThousands { get; set; } = 165;
     public bool AutoPausePlayersExceedingThresholds { get; set; } = false;
     public bool AutoPausePlayersWithPreferredPermissionsExceedingThresholds { get; set; } = false;
+    // keep players over the limits vanilla instead of pausing them on the server
+    public bool FilterInsteadOfPausing { get; set; } = false;
     public bool NotifyOnAutoPause { get; set; } = true;
     public int VRAMSizeAutoPauseThresholdMiB { get; set; } = 550;
     public int TrisAutoPauseThresholdThousands { get; set; } = 250;
