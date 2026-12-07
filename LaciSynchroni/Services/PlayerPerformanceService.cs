@@ -290,7 +290,7 @@ public class PlayerPerformanceService
 
         string details = Details(config.HeightAutoPauseThresholdPercent, config.HeightThresholdFixedCm);
 
-        int minutes = config.HeightAutoPauseMinutes;
+        int minutes = config.ThresholdAutoPauseMinutes;
         string durationText = minutes > 0 ? $"for {FormatMinutes(minutes)}" : "until you unpause them";
         if (config.NotifyOnAutoPause)
             _mediator.Publish(new NotificationMessage($"{pair.PlayerName} ({pair.UserData.AliasOrUID}) automatically paused",

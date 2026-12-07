@@ -1224,21 +1224,14 @@ public class SettingsUi : WindowMediatorSubscriberBase
             DrawHeightThreshold("Auto Pause height threshold", perf.HeightAutoPauseThresholdPercent, perf.HeightThresholdFixedCm,
                 v => perf.HeightAutoPauseThresholdPercent = v, v => perf.HeightThresholdFixedCm = v, 200, 350,
                 "Players taller than this are automatically paused.");
-            int[] durations = [0, 30, 60, 240, 480];
-            ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-            _uiShared.DrawCombo("Height pause duration", durations,
-                m => m == 0 ? "Until I unpause them" : PlayerPerformanceService.FormatMinutes(m),
-                m => { perf.HeightAutoPauseMinutes = m; _playerPerformanceConfigService.Save(); },
-                perf.HeightAutoPauseMinutes);
-            _uiShared.DrawHelpText("How long a player stays paused after a height auto pause. When the time runs out they are unpaused, and paused again if they are still too tall." + Environment.NewLine
-                + "Timed pauses carry over a plugin restart; if the time runs out while you're offline, they are unpaused once you connect.");
             int[] thresholdDurations = [0, 30, 60, 240, 480];
             ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-            _uiShared.DrawCombo("Pause duration##threshold", thresholdDurations,
+            _uiShared.DrawCombo("Pause duration", thresholdDurations,
                 m => m == 0 ? "Until I unpause them" : PlayerPerformanceService.FormatMinutes(m),
                 m => { _playerPerformanceConfigService.Current.ThresholdAutoPauseMinutes = m; _playerPerformanceConfigService.Save(); },
                 _playerPerformanceConfigService.Current.ThresholdAutoPauseMinutes);
-            _uiShared.DrawHelpText("How long a player stays paused after a VRAM or triangle auto pause. When the time runs out they are unpaused, and paused again if they still exceed a threshold.");
+            _uiShared.DrawHelpText("How long a player stays paused after an auto pause. When the time runs out they are unpaused, and paused again if they still exceed a threshold." + Environment.NewLine
+                + "Timed pauses carry over a plugin restart; if the time runs out while you're offline, they are unpaused once you connect.");
         }
         ImGui.Dummy(new Vector2(10));
         _uiShared.BigText("Auto pause exceptions");
