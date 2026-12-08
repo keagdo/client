@@ -9,6 +9,7 @@ using LaciSynchroni.Services;
 using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.Services.ServerConfiguration;
 using LaciSynchroni.SyncConfiguration;
+using LaciSynchroni.UI.Handlers;
 using Microsoft.Extensions.Logging;
 using System.Numerics;
 
@@ -20,6 +21,7 @@ public class PopoutProfileUi : WindowMediatorSubscriberBase
     private readonly PairManager _pairManager;
     private readonly ServerConfigurationManager _serverManager;
     private readonly UiSharedService _uiSharedService;
+    private readonly IdDisplayHandler _idDisplayHandler;
     private Vector2 _lastMainPos = Vector2.Zero;
     private Vector2 _lastMainSize = Vector2.Zero;
     private byte[] _lastProfilePicture = [];
@@ -30,12 +32,13 @@ public class PopoutProfileUi : WindowMediatorSubscriberBase
 
     public PopoutProfileUi(ILogger<PopoutProfileUi> logger, SyncMediator mediator, UiSharedService uiBuilder,
         ServerConfigurationManager serverManager, SyncConfigService syncConfigService,
-        ProfileManager profileManager, PairManager pairManager, PerformanceCollectorService performanceCollectorService) : base(logger, mediator, "###LaciSynchroniPopoutProfileUI", performanceCollectorService)
+        ProfileManager profileManager, PairManager pairManager, IdDisplayHandler idDisplayHandler, PerformanceCollectorService performanceCollectorService) : base(logger, mediator, "###LaciSynchroniPopoutProfileUI", performanceCollectorService)
     {
         _uiSharedService = uiBuilder;
         _serverManager = serverManager;
         _profileManager = profileManager;
         _pairManager = pairManager;
+        _idDisplayHandler = idDisplayHandler;
         Flags = ImGuiWindowFlags.NoDecoration;
 
         Mediator.Subscribe<ProfilePopoutToggle>(this, (msg) =>
@@ -81,6 +84,11 @@ public class PopoutProfileUi : WindowMediatorSubscriberBase
     protected override void DrawInternal()
     {
         if (_pair == null) return;
+        if (_idDisplayHandler.ProfileHoverLost())
+        {
+            Mediator.Publish(new ProfilePopoutToggle(Pair: null));
+            return;
+        }
 
         try
         {

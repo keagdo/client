@@ -20,6 +20,7 @@ public class IdDisplayHandler
     private bool _editIsUid = false;
     private string _lastMouseOverUid = string.Empty;
     private bool _popupShown = false;
+    private int _lastHoverFrame;
     private DateTime? _popupTime;
 
     public IdDisplayHandler(SyncMediator mediator, ServerConfigurationManager serverManager, SyncConfigService syncConfigService)
@@ -103,6 +104,7 @@ public class IdDisplayHandler
                 }
 
                 _lastMouseOverUid = id;
+                _lastHoverFrame = ImGui.GetFrameCount();
 
                 if (_popupTime > DateTime.UtcNow || !_syncConfigService.Current.ProfilesShow)
                 {
@@ -236,6 +238,16 @@ public class IdDisplayHandler
         }
 
         return (textIsUid, playerText!);
+    }
+
+    // The hovered row can vanish or move (pair went offline, folder collapsed) before it reports "unhovered",
+    // so the popout asks every frame and closes itself once no row has been hovered for a couple of frames.
+    internal bool ProfileHoverLost()
+    {
+        if (ImGui.GetFrameCount() - _lastHoverFrame <= 2) return false;
+        _lastMouseOverUid = string.Empty;
+        _popupShown = false;
+        return true;
     }
 
     internal void Clear()
