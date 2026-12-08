@@ -46,6 +46,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private bool _isVisible;
     private Guid _penumbraCollection;
     private bool _redrawOnNextApplication = false;
+    private volatile bool _retryAfterTimeout = false;
     private readonly ServerStorage _serverInfo;
 
     public PairHandler(ILogger<PairHandler> logger, Pair pair,
@@ -152,6 +153,13 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     public void ApplyCharacterData(Guid applicationBase, CharacterData characterData, bool forceApplyCustomization = false)
     {
+        // a timed-out application left the player half applied: the next one must apply everything, not a diff
+        if (_retryAfterTimeout)
+        {
+            _retryAfterTimeout = false;
+            forceApplyCustomization = true;
+        }
+
         if (_dalamudUtil.IsInCombatOrPerforming)
         {
             Mediator.Publish(new EventMessage(new Event(PlayerName, Pair.UserData, GetType().Name, EventSeverity.Warning,
@@ -543,7 +551,19 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 		{
 			// Release render lock when an application is cancelled so another server can take over
 			_concurrentPairLockService.ReleaseRenderLock(PlayerNameHash, Pair.ServerIndex);
-			Logger.LogDebug("[{applicationId}] Application cancelled", _applicationId);
+			if (!token.IsCancellationRequested)
+			{
+				// not superseded (new data, zone, combat, dispose): an internal timeout, e.g. the game kept the player unrendered.
+				// Keep the data and apply it again once the player is drawn (FrameworkUpdate).
+				_cachedData = charaData;
+				_forceApplyMods = true;
+				_retryAfterTimeout = true;
+				Logger.LogDebug("[{applicationId}] Application timed out, retrying once the player is drawn", _applicationId);
+			}
+			else
+			{
+				Logger.LogDebug("[{applicationId}] Application cancelled", _applicationId);
+			}
 		}
 		catch (Exception ex)
         {
@@ -608,6 +628,15 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 			// Release render lock when the player is no longer visible
 			_concurrentPairLockService.ReleaseRenderLock(PlayerNameHash, Pair.ServerIndex);
             Logger.LogTrace("{this} visibility changed, now: {visi}", this, IsVisible);
+        }
+        else if (_retryAfterTimeout && IsVisible && _cachedData != null
+                 && _charaHandler?.CurrentDrawCondition == GameObjectHandler.DrawCondition.None
+                 && (_applicationTask?.IsCompleted ?? true))
+        {
+            _retryAfterTimeout = false; // cleared here, not in the task, so the next frame doesn't start a second retry
+            Guid appData = Guid.NewGuid();
+            Logger.LogDebug("[BASE-{appBase}] {this} is drawn again, retrying timed-out application", appData, this);
+            _ = Task.Run(() => ApplyCharacterData(appData, _cachedData!, forceApplyCustomization: true));
         }
     }
 
