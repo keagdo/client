@@ -763,6 +763,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 }
             }
         }
+        catch (OperationCanceledException)
+        {
+            // Cancelled on purpose (new data arrived, or the pair went offline / was disposed).
+            Logger.LogDebug("[BASE-{appBase}] Calculation of replacements cancelled", applicationBase);
+        }
         catch (Exception ex)
         {
             Logger.LogError(ex, "[BASE-{appBase}] Something went wrong during calculation replacements", applicationBase);
