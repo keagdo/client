@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace LaciSynchroni.SyncConfiguration.Models;
 
@@ -7,6 +7,8 @@ public enum AutoPauseReason
     Vram,
     Triangles,
     Height,
+    // paused by the dynamic limits (FPS target / max modded players)
+    Dynamic,
 }
 
 /// <summary>

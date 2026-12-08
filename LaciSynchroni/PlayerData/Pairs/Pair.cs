@@ -193,6 +193,10 @@ public class Pair
 
     public Task<bool> RecheckPauseThresholdsAsync() => CachedPlayer?.RecheckPauseThresholdsAsync() ?? Task.FromResult(false);
 
+    public Task SetDynamicLimitAsync(SyncConfiguration.Models.AutoPauseEntry? limit) => CachedPlayer?.SetDynamicLimitAsync(limit) ?? Task.CompletedTask;
+    public bool IsFiltered => CachedPlayer?.IsFiltered ?? false;
+    public nint PlayerAddress => CachedPlayer?.PlayerCharacter ?? nint.Zero;
+    public int RenderLockOwner => CachedPlayer?.RenderLockOwner ?? -1;
     /// <summary>Set while "Filter, don't Pause" keeps this player vanilla: why, and their stats.</summary>
     public SyncConfiguration.Models.AutoPauseEntry? FilterInfo => CachedPlayer?.FilterInfo;
 

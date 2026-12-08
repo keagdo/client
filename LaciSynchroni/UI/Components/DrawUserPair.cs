@@ -420,6 +420,7 @@ public class DrawUserPair
             {
                 AutoPauseReason.Vram => "VRAM",
                 AutoPauseReason.Triangles => "Tris",
+                AutoPauseReason.Dynamic => "Dynamic",
                 _ => "Height",
             });
             UiSharedService.AttachToolTip(GetAutoPauseText(autoPause));
@@ -460,6 +461,7 @@ public class DrawUserPair
         {
             AutoPauseReason.Vram => "VRAM threshold",
             AutoPauseReason.Triangles => "triangle threshold",
+            AutoPauseReason.Dynamic => "dynamic limits",
             _ => "height threshold",
         };
         string vram = entry.VramBytes is long v ? UiSharedService.ByteToString(v, addSuffix: true) : "not measured";
@@ -471,7 +473,7 @@ public class DrawUserPair
             + Environment.NewLine + $"Triangles: {tris}"
             + Environment.NewLine + $"Height: {height}"
             + UiSharedService.TooltipSeparator + (filtered
-                ? "Shown again as soon as their data fits your limits."
+                ? (entry.Reason == AutoPauseReason.Dynamic ? "Shown again when the dynamic limits have room." : "Shown again as soon as their data fits your limits.")
                 : "Unpaused automatically when your settings no longer exceed these values.");
     }
 

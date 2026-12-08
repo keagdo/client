@@ -41,6 +41,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     // "Filter, don't Pause": the latest data that failed the limits, and whether the player is currently held vanilla
     private CharacterData? _filteredData;
     private bool _keptVanilla;
+    // held vanilla by the dynamic limits; their data still downloads, so lifting it is quick
+    private bool _dynamicLimited;
     private GameObjectHandler? _charaHandler;
     private readonly Dictionary<ObjectKind, Guid?> _customizeIds = [];
     private CombatData? _dataReceivedInDowntime;
@@ -450,7 +452,36 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private async Task<bool> FilterIfEnabledAsync(Guid applicationBase, CharacterData charaData)
     {
         if (!_playerPerformanceService.FilterInsteadOfPausing) return false;
+        return await KeepVanillaAsync(applicationBase, charaData).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Dynamic limits: hold this player vanilla (limit = why, shown in the Auto-Paused folder) or, with null,
+    /// let their latest data through the normal path again.
+    /// </summary>
+    public async Task SetDynamicLimitAsync(AutoPauseEntry? limit)
+    {
+        bool limited = limit != null;
+        if (_dynamicLimited == limited) return;
+        _dynamicLimited = limited;
+        if (limited)
+        {
+            FilterInfo = limit;
+            Mediator.Publish(new RefreshUiMessage());
+            if (_cachedData is { } applied) await KeepVanillaAsync(Guid.NewGuid(), applied).ConfigureAwait(false);
+            return;
+        }
+
+        // a threshold filter (other reason) still applies until their data passes the checks again
+        if (FilterInfo?.Reason == AutoPauseReason.Dynamic) FilterInfo = null;
+        Mediator.Publish(new RefreshUiMessage());
+        if (_filteredData is { } held)
+            ApplyCharacterData(Guid.NewGuid(), held, forceApplyCustomization: true);
+    }
+
+    // Reverts the player to vanilla once and keeps their data for later.
+    private async Task<bool> KeepVanillaAsync(Guid applicationBase, CharacterData charaData)
+    {
         _filteredData = charaData;
         bool wasApplied = _cachedData != null;
         _cachedData = null; // so the first data that fits is applied in full, not only what changed
@@ -545,6 +576,12 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
                 await FilterIfEnabledAsync(applicationBase, charaData).ConfigureAwait(false);
                 return;
             }
+        }
+
+        if (_dynamicLimited)
+        {
+            await KeepVanillaAsync(applicationBase, charaData).ConfigureAwait(false);
+            return;
         }
 
         if (_filteredData != null)

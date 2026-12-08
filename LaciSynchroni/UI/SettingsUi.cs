@@ -63,6 +63,7 @@ public class SettingsUi : WindowMediatorSubscriberBase
     private bool _overwriteExistingLabels = false;
     private bool _readClearCache = false;
     private int _selectedEntry = -1;
+    private readonly DynamicLimitService _dynamicLimitService;
     private string _uidToAddForIgnore = string.Empty;
     private CancellationTokenSource? _validationCts;
     private Task<List<FileCacheEntity>>? _validationTask;
@@ -86,8 +87,10 @@ public class SettingsUi : WindowMediatorSubscriberBase
         FileCacheManager fileCacheManager,
         FileCompactor fileCompactor, ApiController apiController,
         IpcManager ipcManager, CacheMonitor cacheMonitor,
-        DalamudUtilService dalamudUtilService, HttpClient httpClient, ConcurrentPairLockService concurrentPairLockService) : base(logger, mediator, $"{dalamudUtilService.GetPluginName()} Settings", performanceCollector)
+        DalamudUtilService dalamudUtilService, HttpClient httpClient, ConcurrentPairLockService concurrentPairLockService,
+        DynamicLimitService dynamicLimitService) : base(logger, mediator, $"{dalamudUtilService.GetPluginName()} Settings", performanceCollector)
     {
+        _dynamicLimitService = dynamicLimitService;
         _configService = configService;
         _pairManager = pairManager;
         _serverConfigurationManager = serverConfigurationManager;
@@ -1275,6 +1278,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
         UiSharedService.AttachToolTip("Hold CTRL and click. Unpauses every player you've paused, on all connected servers, including the ones you paused by hand."
             + UiSharedService.TooltipSeparator + "Anyone still over your auto pause limits is paused again when their data loads.");
         ImGui.Dummy(new Vector2(10));
+        DrawDynamicLimits();
+        ImGui.Dummy(new Vector2(10));
         _uiShared.BigText("Whitelisted UIDs");
         UiSharedService.TextWrapped("The entries in the list below will be ignored for all warnings and auto pause operations.");
         ImGui.Dummy(new Vector2(10));
@@ -1319,6 +1324,78 @@ public class SettingsUi : WindowMediatorSubscriberBase
                 _playerPerformanceConfigService.Save();
             }
         }
+    }
+
+    private void DrawDynamicLimits()
+    {
+        var perf = _playerPerformanceConfigService.Current;
+        _uiShared.BigText("Dynamic limits");
+        bool enabled = perf.DynamicLimitsEnabled;
+        if (ImGui.Checkbox("Enable dynamic limits", ref enabled)) { perf.DynamicLimitsEnabled = enabled; _playerPerformanceConfigService.Save(); }
+        _uiShared.DrawHelpText("While your frame rate is below a target, or more players than you allow show their mods, the players chosen by the order below are "
+            + "filtered or paused (following \"Filter, don't Pause\"). They come back one at a time once there is room again.");
+        using var disabled = ImRaii.Disabled(!enabled);
+        using var indent = ImRaii.PushIndent();
+        UiSharedService.ColorTextWrapped($"Now: {_dynamicLimitService.Fps:F0} fps, {_dynamicLimitService.LimitedCount} player(s) limited"
+            + (_dynamicLimitService.Allowed is int allowed ? $", {allowed} allowed" : string.Empty), ImGuiColors.DalamudGrey);
+
+        void Int(string label, int value, int min, Action<int> set, string help)
+        {
+            ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
+            if (ImGui.InputInt(label, ref value)) { set(Math.Max(min, value)); _playerPerformanceConfigService.Save(); }
+            _uiShared.DrawHelpText(help);
+        }
+
+        bool fps = perf.DynamicFpsEnabled;
+        if (ImGui.Checkbox("Frame rate target", ref fps)) { perf.DynamicFpsEnabled = fps; _playerPerformanceConfigService.Save(); }
+        _uiShared.DrawHelpText("Takes out one more player each check while your frame rate stays below the target, and brings one back after it has stayed above target + headroom for the minimum time."
+            + UiSharedService.TooltipSeparator + "Ignored while the game window isn't focused, since the game may cap the frame rate then.");
+        using (ImRaii.Disabled(!fps))
+        {
+            using var fpsIndent = ImRaii.PushIndent();
+            Int("Target (fps)", perf.DynamicFpsTarget, 1, v => perf.DynamicFpsTarget = v, "Default: 50 fps");
+            Int("Headroom (fps)", perf.DynamicFpsHeadroom, 0, v => perf.DynamicFpsHeadroom = v,
+                "How far above the target the frame rate must be before anyone is brought back. Stops players flickering in and out right at the target." + UiSharedService.TooltipSeparator + "Default: 10 fps");
+        }
+        bool maxModded = perf.DynamicMaxModdedEnabled;
+        if (ImGui.Checkbox("Max modded players", ref maxModded)) { perf.DynamicMaxModdedEnabled = maxModded; _playerPerformanceConfigService.Save(); }
+        _uiShared.DrawHelpText("At most this many players nearby show their mods; exempt players don't count.");
+        using (ImRaii.Disabled(!maxModded))
+        {
+            using var maxIndent = ImRaii.PushIndent();
+            Int("Players", perf.DynamicMaxModded, 0, v => perf.DynamicMaxModded = v, "Default: 20");
+        }
+
+        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+        _uiShared.DrawCombo("Take out first", Enum.GetValues<DynamicLimitOrder>(), o => o switch
+        {
+            DynamicLimitOrder.Vram => "Largest VRAM",
+            DynamicLimitOrder.Triangles => "Largest triangle count",
+            DynamicLimitOrder.Combined => "Combined (distance x VRAM)",
+            _ => "Farthest from the camera",
+        }, o => { perf.DynamicOrder = o; _playerPerformanceConfigService.Save(); }, perf.DynamicOrder);
+        _uiShared.DrawHelpText("Farthest from the camera: measured from the camera, so moving or zooming it changes who is kept." + Environment.NewLine
+            + "Combined: distance from the camera times VRAM, so big and far away goes first, small and close stays.");
+
+        Int("Check every (s)", perf.DynamicCheckSeconds, 1, v => perf.DynamicCheckSeconds = v,
+            "How often the limits are checked. At most one player is taken out or brought back per check." + UiSharedService.TooltipSeparator + "Default: 5 s");
+        Int("Keep a change for at least (s)", perf.DynamicMinSwitchSeconds, 0, v => perf.DynamicMinSwitchSeconds = v,
+            "A player who was just taken out or brought back isn't changed again for this long, so camera moves don't swap people back and forth. Also how long the frame rate must stay high before someone comes back."
+            + UiSharedService.TooltipSeparator + "Default: 30 s");
+        Int("Swap margin (%)", perf.DynamicSwapMarginPercent, 0, v => perf.DynamicSwapMarginPercent = v,
+            "A taken-out player only replaces a shown one when they rank this much better (e.g. 25% closer to the camera)." + UiSharedService.TooltipSeparator + "Default: 25%");
+
+        ImGui.TextUnformatted("Never take out:");
+        void Exempt(string label, bool value, Action<bool> set)
+        {
+            if (ImGui.Checkbox(label, ref value)) { set(value); _playerPerformanceConfigService.Save(); }
+        }
+        Exempt("Whitelisted UIDs##dyn", perf.DynamicExemptWhitelist, v => perf.DynamicExemptWhitelist = v);
+        ImGui.SameLine();
+        Exempt("Preferred permissions##dyn", perf.DynamicExemptPreferred, v => perf.DynamicExemptPreferred = v);
+        Exempt("Party / alliance members##dyn", perf.DynamicExemptParty, v => perf.DynamicExemptParty = v);
+        ImGui.SameLine();
+        Exempt("Friends list##dyn", perf.DynamicExemptFriends, v => perf.DynamicExemptFriends = v);
     }
 
     private void DrawHeightThreshold(string label, int percent, int cm, Action<int> setPercent, Action<int> setCm, int defaultPercent, int defaultCm, string help)

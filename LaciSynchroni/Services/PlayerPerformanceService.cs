@@ -314,7 +314,7 @@ public class PlayerPerformanceService
             : percentOfVanillaMax > config.HeightAutoPauseThresholdPercent;
     }
 
-    private bool IsExempt(Pair pair)
+    public bool IsExempt(Pair pair)
     {
         var config = _playerPerformanceConfigService.Current;
         lock (config.AutoPauseExemptUntil)
@@ -378,6 +378,8 @@ public class PlayerPerformanceService
     /// </summary>
     public bool StillExceeds(AutoPauseEntry entry, Pair pair)
     {
+        // dynamic pauses are lifted by DynamicLimitService, not by threshold changes
+        if (entry.Reason == AutoPauseReason.Dynamic) return true;
         var config = _playerPerformanceConfigService.Current;
         bool IsListed(List<string> list) => list.Exists(uid => string.Equals(uid, pair.UserData.Alias, StringComparison.Ordinal)
             || string.Equals(uid, pair.UserData.UID, StringComparison.Ordinal));
