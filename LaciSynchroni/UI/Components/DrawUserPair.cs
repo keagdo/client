@@ -280,7 +280,9 @@ public class DrawUserPair
                 _mediator.Publish(new AllowAutoPausedPairMessage(_pair.ServerIndex, _pair.UserData));
                 ImGui.CloseCurrentPopup();
             }
-            UiSharedService.AttachToolTip($"Unpauses this player and doesn't auto pause them again for {allowFor}");
+            UiSharedService.AttachToolTip(_pair.IsPaused
+                ? $"Unpauses this player and doesn't auto pause them again for {allowFor}"
+                : $"Shows this player's mods and doesn't filter them again for {allowFor}");
         }
         ImGui.Separator();
 
@@ -444,7 +446,7 @@ public class DrawUserPair
 
     private AutoPauseEntry? GetAutoPause()
     {
-        if (!_pair.IsPaused) return null;
+        if (!_pair.IsPaused) return _pair.FilterInfo;
         var pauses = _performanceConfigService.Current.AutoPauses;
         lock (pauses)
             return pauses.TryGetValue(TimedPauseService.Key(_pair.ServerIndex, _pair.UserData.UID), out var entry) ? entry : null;
@@ -463,11 +465,14 @@ public class DrawUserPair
         string vram = entry.VramBytes is long v ? UiSharedService.ByteToString(v, addSuffix: true) : "not measured";
         string tris = entry.Triangles is long t ? t.ToString("N0") : "not measured";
         string height = entry.HeightCm is float cm ? $"{CharacterHeight.Format(cm, config.HeightThresholdShowFeet)} ({entry.HeightPercent:F0}%)" : "not measured";
-        return $"Automatically paused {(ago.TotalHours >= 1 ? $"{(int)ago.TotalHours} h" : $"{(int)ago.TotalMinutes} min")} ago: exceeded your {reason}"
+        bool filtered = !_pair.IsPaused;
+        return $"{(filtered ? "Filtered (kept vanilla)" : "Automatically paused")} {(ago.TotalHours >= 1 ? $"{(int)ago.TotalHours} h" : $"{(int)ago.TotalMinutes} min")} ago: exceeded your {reason}"
             + Environment.NewLine + $"VRAM: {vram}"
             + Environment.NewLine + $"Triangles: {tris}"
             + Environment.NewLine + $"Height: {height}"
-            + UiSharedService.TooltipSeparator + "Unpaused automatically when your settings no longer exceed these values.";
+            + UiSharedService.TooltipSeparator + (filtered
+                ? "Shown again as soon as their data fits your limits."
+                : "Unpaused automatically when your settings no longer exceed these values.");
     }
 
     private void DrawName(float leftSide, float rightSide, string? displayOverride)
@@ -570,7 +575,9 @@ public class DrawUserPair
             if (_uiSharedService.IconButton(FontAwesomeIcon.Clock))
                 _mediator.Publish(new AllowAutoPausedPairMessage(_pair.ServerIndex, _pair.UserData));
             UiSharedService.AttachToolTip($"Allow for {PlayerPerformanceService.FormatMinutes(_performanceConfigService.Current.AllowForMinutes)}: "
-                + "unpause this player and don't auto pause them again for that long");
+                + (_pair.IsPaused
+                    ? "unpause this player and don't auto pause them again for that long"
+                    : "show this player's mods and don't filter them again for that long"));
         }
 
         if (_pair.IsPaired)

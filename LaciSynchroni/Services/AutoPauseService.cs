@@ -215,7 +215,11 @@ public sealed class AutoPauseService : DisposableMediatorSubscriberBase, IHosted
         if (entry != null && pair != null)
             Unpause(key, entry, pair, $"allowed for {PlayerPerformanceService.FormatMinutes(config.AllowForMinutes)}");
         else
+        {
             _configService.Save();
+            // filtered (not paused): run their held data through the checks again, which now pass because of the exemption
+            if (pair?.FilterInfo != null) _ = pair.RecheckPauseThresholdsAsync();
+        }
     }
 
     /// <summary>

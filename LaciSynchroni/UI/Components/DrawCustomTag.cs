@@ -67,7 +67,7 @@ public class DrawCustomTag(
             TagHandler.CustomOfflineTag => "Offline / Paused by other",
             TagHandler.CustomOfflineSyncshellTag => "Offline Syncshell Users",
             TagHandler.CustomVisibleTag => "Visible",
-            TagHandler.CustomAutoPausedTag => "Visible / Auto-Paused",
+            TagHandler.CustomAutoPausedTag => "Visible / Auto-Paused or Filtered",
             TagHandler.CustomAllTag => "Users",
             _ => throw new InvalidOperationException("Can only render custom pairs"),
         };

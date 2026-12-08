@@ -143,6 +143,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     }
 
     public bool IsFiltered => _filteredData != null;
+    /// <summary>Why and with which stats the player is filtered; set by PlayerPerformanceService, cleared once they fit again.</summary>
+    public AutoPauseEntry? FilterInfo { get; set; }
     public long LastAppliedDataBytes { get; private set; }
     public Pair Pair { get; private set; }
     public nint PlayerCharacter => _charaHandler?.Address ?? nint.Zero;
@@ -548,6 +550,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         {
             _filteredData = null;
             _keptVanilla = false;
+            FilterInfo = null;
             Mediator.Publish(new EventMessage(new Event(PlayerName, Pair.UserData, GetType().Name, EventSeverity.Informational,
                 "No longer filtered: within your limits again")));
             Mediator.Publish(new RefreshUiMessage());

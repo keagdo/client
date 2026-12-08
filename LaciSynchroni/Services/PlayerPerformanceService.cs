@@ -328,29 +328,34 @@ public class PlayerPerformanceService
     private void AutoPause(PairHandler pairHandler, CharacterData charaData, AutoPauseReason reason, int minutes, long? vramBytes, long? triangles)
     {
         var config = _playerPerformanceConfigService.Current;
-        // filter mode: no server pause, the PairHandler keeps them vanilla and they stay synced both ways
-        if (config.FilterInsteadOfPausing) return;
         var pair = pairHandler.Pair;
         var key = TimedPauseService.Key(pair.ServerIndex, pair.UserData.UID);
         var height = MeasureHeight(charaData);
         var now = DateTime.UtcNow;
-
-        lock (config.AutoPauses)
+        var entry = new AutoPauseEntry
         {
-            config.AutoPauses[key] = new AutoPauseEntry
-            {
-                ServerIndex = pair.ServerIndex,
-                Uid = pair.UserData.UID,
-                PlayerName = pair.PlayerName ?? string.Empty,
-                Ident = pair.Ident,
-                Reason = reason,
-                PausedAtUtc = now,
-                VramBytes = vramBytes,
-                Triangles = triangles,
-                HeightCm = height?.Cm,
-                HeightPercent = height?.PercentOfVanillaMax,
-            };
+            ServerIndex = pair.ServerIndex,
+            Uid = pair.UserData.UID,
+            PlayerName = pair.PlayerName ?? string.Empty,
+            Ident = pair.Ident,
+            Reason = reason,
+            PausedAtUtc = now,
+            VramBytes = vramBytes,
+            Triangles = triangles,
+            HeightCm = height?.Cm,
+            HeightPercent = height?.PercentOfVanillaMax,
+        };
+
+        // filter mode: no server pause, the PairHandler keeps them vanilla and they stay synced both ways.
+        // The entry lives on the handler only (shown in the Auto-Paused folder), not in the saved pauses.
+        if (config.FilterInsteadOfPausing)
+        {
+            if (pairHandler.FilterInfo is { } previous) entry.PausedAtUtc = previous.PausedAtUtc; // still filtered: keep "since"
+            pairHandler.FilterInfo = entry;
+            return;
         }
+
+        lock (config.AutoPauses) config.AutoPauses[key] = entry;
         if (minutes > 0)
         {
             lock (config.TimedPauses)

@@ -193,6 +193,9 @@ public class Pair
 
     public Task<bool> RecheckPauseThresholdsAsync() => CachedPlayer?.RecheckPauseThresholdsAsync() ?? Task.FromResult(false);
 
+    /// <summary>Set while "Filter, don't Pause" keeps this player vanilla: why, and their stats.</summary>
+    public SyncConfiguration.Models.AutoPauseEntry? FilterInfo => CachedPlayer?.FilterInfo;
+
     public void CreateCachedPlayer(OnlineUserIdentDto? dto = null)
     {
         try

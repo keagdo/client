@@ -815,7 +815,7 @@ public class CompactUi : WindowMediatorSubscriberBase
         ImmutableList<Pair> ImmutablePairList(IEnumerable<KeyValuePair<Pair, List<GroupFullInfoDto>>> u)
             => u.Select(k => k.Key).ToImmutableList();
         bool FilterVisibleUsers(KeyValuePair<Pair, List<GroupFullInfoDto>> u)
-            => u.Key.IsVisible
+            => u.Key.IsVisible && u.Key.FilterInfo == null // filtered pairs are listed under Visible / Auto-Paused instead
                 && (_configService.Current.ShowSyncshellUsersInVisible || !(!_configService.Current.ShowSyncshellUsersInVisible && !u.Key.IsDirectlyPaired));
         bool FilterTagusers(KeyValuePair<Pair, List<GroupFullInfoDto>> u, string tag, int serverIndex)
             => u.Key.IsDirectlyPaired && !u.Key.IsOneSidedPair && _tagHandler.HasTag(serverIndex, u.Key.UserData.UID, tag);
@@ -845,7 +845,8 @@ public class CompactUi : WindowMediatorSubscriberBase
         HashSet<string> nearbyAutoPaused;
         lock (autoPauses) nearbyAutoPaused = autoPauses.Where(e => e.Value.Nearby).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         bool FilterNearbyAutoPaused(KeyValuePair<Pair, List<GroupFullInfoDto>> u)
-            => u.Key.IsPaused && nearbyAutoPaused.Contains(TimedPauseService.Key(u.Key.ServerIndex, u.Key.UserData.UID));
+            => (u.Key.IsPaused && nearbyAutoPaused.Contains(TimedPauseService.Key(u.Key.ServerIndex, u.Key.UserData.UID)))
+               || (u.Key.IsVisible && u.Key.FilterInfo != null); // "Filter, don't Pause": kept vanilla, not paused
         drawFolders.Add(_drawEntityFactory.CreateDrawTagFolderForCustomTag(TagHandler.CustomAutoPausedTag,
             BasicSortedDictionary(filteredPairs.Where(FilterNearbyAutoPaused)), ImmutablePairList(allPairs.Where(FilterNearbyAutoPaused))));
 
