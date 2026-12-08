@@ -200,7 +200,10 @@ public class DrawVisibleTagFolder : DrawCustomTag
             ImGui.TextUnformatted(headerText);
         }
         color.Dispose();
-        _hoveredGroups[key] = ImGui.IsItemHovered();
+        var groupHovered = ImGui.IsItemHovered();
+        if (groupHovered && members.Find(m => m.Pair.IsVisible) is { } visibleMember)
+            _uiSharedService.SetHoveredPair(visibleMember.Pair);
+        _hoveredGroups[key] = groupHovered;
 
         if (!isOpen)
         {

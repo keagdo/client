@@ -1,4 +1,4 @@
-﻿using Dalamud.Game;
+using Dalamud.Game;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.SubKinds;
@@ -45,6 +45,10 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     private readonly IGameGui _gameGui;
     private readonly ILogger<DalamudUtilService> _logger;
     private readonly IObjectTable _objectTable;
+    private readonly ITargetManager _targetManager;
+    private ulong? _focusBeforeHover; // ulong.MaxValue = there was no focus target
+    private string? _hoveredPlayerName;
+    private nint _hoverAddr;
     private readonly PerformanceCollectorService _performanceCollector;
     private readonly SyncConfigService _configService;
     private uint? _classJobId = 0;
@@ -139,10 +143,52 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
                     targetManager.Target = CreateGameObject(addr);
             }).ConfigureAwait(false);
         });
+        _targetManager = targetManager;
         IsWine = Util.IsWine();
         _cid = RebuildCID();
     }
 
+
+    /// <summary>Called by the pair list while drawing a hovered row of a visible pair; cleared again every framework tick.</summary>
+    public void SetHoveredPlayer(string? playerName) => _hoveredPlayerName = playerName;
+
+    // Focus target (arrow) + outline on the pair hovered in the UI, like Peeping Tom; the previous focus comes back after.
+    // Runs every tick from what the last UI draw reported, so a row that stops being drawn (window closed, list rebuilt) still ends the hover.
+    private void UpdateHoverTarget()
+    {
+        var name = _hoveredPlayerName;
+        _hoveredPlayerName = null;
+        var addr = string.IsNullOrEmpty(name) || _clientState.IsPvP ? nint.Zero
+            : _playerCharas.FirstOrDefault(f => string.Equals(f.Value.Name, name, StringComparison.Ordinal)).Value.Address;
+        if (addr == _hoverAddr) return;
+
+        var old = _hoverAddr;
+        _hoverAddr = addr;
+        // the old player may have left; leave the outline alone on your hard target, it's the game's own
+        if (old != nint.Zero && _targetManager.Target?.Address != old && _objectTable.Any(o => o.Address == old))
+            SetHoverOutline(old, false);
+
+        if (addr == nint.Zero)
+        {
+            // only restore if the focus is still ours, so a focus the player set meanwhile isn't wiped
+            if (_focusBeforeHover is { } previous && _targetManager.FocusTarget?.Address == old)
+                _targetManager.FocusTarget = previous == ulong.MaxValue ? null : _objectTable.FirstOrDefault(o => o.GameObjectId == previous);
+            _focusBeforeHover = null;
+            return;
+        }
+
+        // keep the focus from before the first hovered row, not one we set ourselves
+        _focusBeforeHover ??= _targetManager.FocusTarget?.GameObjectId ?? ulong.MaxValue;
+        _targetManager.FocusTarget = CreateGameObject(addr);
+        if (_targetManager.Target?.Address != addr)
+            SetHoverOutline(addr, true);
+    }
+
+    private static unsafe void SetHoverOutline(nint addr, bool on)
+    {
+        ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)addr)->Highlight(
+            on ? FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectHighlightColor.Yellow : FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectHighlightColor.None);
+    }
 
     public string GetPluginName()
     {
@@ -628,6 +674,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
 
     private unsafe void FrameworkOnUpdateInternal()
     {
+        UpdateHoverTarget();
         if ((_objectTable.LocalPlayer?.IsDead ?? false) && _condition[ConditionFlag.BoundByDuty])
         {
             return;

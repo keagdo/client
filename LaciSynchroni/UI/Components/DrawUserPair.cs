@@ -241,6 +241,8 @@ public class DrawUserPair
             DrawName(posX, rightSide, displayNameOverride);
         }
         _wasHovered = ImGui.IsItemHovered();
+        if (_wasHovered && _pair.IsVisible)
+            _uiSharedService.SetHoveredPair(_pair);
         color.Dispose();
     }
 

@@ -1,4 +1,4 @@
-﻿using Dalamud;
+using Dalamud;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
@@ -133,6 +133,7 @@ public partial class UiSharedService : DisposableMediatorSubscriberBase
 
     public IFontHandle IconFont { get; init; }
     public bool IsInGpose => _dalamudUtil.IsInGpose;
+    public void SetHoveredPair(Pair pair) => _dalamudUtil.SetHoveredPlayer(pair.PlayerName);
 
     public Dictionary<uint, string> JobData => _dalamudUtil.JobData.Value;
     public string PlayerName => _dalamudUtil.GetPlayerName();
