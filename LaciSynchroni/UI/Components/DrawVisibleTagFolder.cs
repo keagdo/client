@@ -28,8 +28,9 @@ public class DrawVisibleTagFolder : DrawCustomTag
     private static readonly VisibleGroupKeyComparer GroupKeyComparer = VisibleGroupKeyComparer.Instance;
     private IImmutableList<DrawUserPair>? _lastDrawPairsRef;
     private List<GroupBucket>? _cachedBuckets;
-    private readonly HashSet<VisibleGroupKey> _openGroups = new(GroupKeyComparer);
-    private readonly Dictionary<VisibleGroupKey, bool> _hoveredGroups = new(GroupKeyComparer);
+    // static: CompactUI recreates this folder on each RefreshUiMessage, which collapsed open groups and made the hover blink
+    private static readonly HashSet<VisibleGroupKey> _openGroups = new(GroupKeyComparer);
+    private static readonly Dictionary<VisibleGroupKey, bool> _hoveredGroups = new(GroupKeyComparer);
 
     public DrawVisibleTagFolder(
         IImmutableList<DrawUserPair> drawPairs,

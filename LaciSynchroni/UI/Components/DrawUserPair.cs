@@ -34,7 +34,13 @@ public class DrawUserPair
     private readonly PlayerPerformanceConfigService _performanceConfigService;
     private readonly CharaDataManager _charaDataManager;
     private float _menuWidth = -1;
-    private bool _wasHovered = false;
+    // kept outside the instance: CompactUI recreates every row on each RefreshUiMessage, which made the hover highlight blink
+    private static readonly HashSet<string> _hoveredIds = new(StringComparer.Ordinal);
+    private bool _wasHovered
+    {
+        get => _hoveredIds.Contains(_id);
+        set { if (value) _hoveredIds.Add(_id); else _hoveredIds.Remove(_id); }
+    }
 
     public DrawUserPair(string id, Pair entry, List<GroupFullInfoDto> syncedGroups,
         GroupFullInfoDto? currentGroup,

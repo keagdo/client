@@ -12,7 +12,7 @@ public class DrawGroupedGroupFolder : IDrawFolder
     private readonly IEnumerable<IDrawFolder> _groups;
     private readonly TagHandler _tagHandler;
     private readonly UiSharedService _uiSharedService;
-    private bool _wasHovered = false;
+    private static bool _wasHovered = false; // static: CompactUI recreates this folder on each RefreshUiMessage
 
     public IImmutableList<DrawUserPair> DrawPairs => throw new NotSupportedException();
     public int OnlinePairs => _groups.SelectMany(g => g.DrawPairs).Where(g => g.Pair.IsOnline).DistinctBy(g => g.Pair.UserData.UID).Count();

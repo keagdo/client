@@ -15,7 +15,13 @@ public abstract class DrawFolderBase : IDrawFolder
     private float _menuWidth = -1;
     public int OnlinePairs => DrawPairs.Count(u => u.Pair.IsOnline);
     public int TotalPairs => _allPairs.Count;
-    private bool _wasHovered = false;
+    // kept outside the instance: CompactUI recreates every folder on each RefreshUiMessage, which made the hover highlight blink
+    private static readonly HashSet<string> _hoveredIds = new(StringComparer.Ordinal);
+    private bool _wasHovered
+    {
+        get => _hoveredIds.Contains(ComponentId);
+        set { if (value) _hoveredIds.Add(ComponentId); else _hoveredIds.Remove(ComponentId); }
+    }
     
     protected DrawFolderBase(IImmutableList<DrawUserPair> drawPairs, IImmutableList<Pair> allPairs, UiSharedService uiSharedService)
     {
