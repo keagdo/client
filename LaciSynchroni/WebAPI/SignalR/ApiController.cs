@@ -50,6 +50,9 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
     /// Down the line, we move this into a list or a Map of active servers.
     /// </summary>
     private readonly ConcurrentDictionary<ServerIndex, SyncHubClient> _syncClients = new();
+    // Disposal of each server's previous client. A new client for the server waits for it: the old client's disconnect
+    // clears the server's pairs and syncshells, including any a new client loaded in the meantime.
+    private readonly ConcurrentDictionary<ServerIndex, Task> _clientDisposals = new();
 
     public ApiController(ILogger<ApiController> logger, ILoggerFactory loggerFactory, DalamudUtilService dalamudUtil, ILoggerProvider loggerProvider,
         PairManager pairManager, ServerConfigurationManager serverConfigManager, SyncMediator mediator, MultiConnectTokenService multiConnectTokenService, SyncConfigService syncConfigService, HttpClient httpClient) : base(logger, mediator)
@@ -192,8 +195,13 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         _syncClients.TryRemove(serverIndex, out SyncHubClient? removed);
         if (removed != null)
         {
-            await removed.DisposeAsync().ConfigureAwait(false);
+            await DisposeClient(serverIndex, removed).ConfigureAwait(false);
         }
+    }
+
+    private Task DisposeClient(ServerIndex serverIndex, SyncHubClient client)
+    {
+        return _clientDisposals[serverIndex] = client.DisposeAsync();
     }
 
     public async Task CreateConnectionsAsync(ServerIndex serverIndex)
@@ -207,7 +215,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         cts.CancelAfter(TimeSpan.FromSeconds(5));
         _ = Task.Run(async () =>
         {
-            await GetOrCreateForServer(serverIndex).CyclePauseAsync(serverIndex, userData).ConfigureAwait(false);
+            var client = await GetOrCreateForServer(serverIndex).ConfigureAwait(false);
+            await client.CyclePauseAsync(serverIndex, userData).ConfigureAwait(false);
         }, cts.Token);
         return Task.CompletedTask;
     }
@@ -236,18 +245,35 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         return client;
     }
 
-    private SyncHubClient GetOrCreateForServer(ServerIndex serverIndex)
+    private async Task<SyncHubClient> GetOrCreateForServer(ServerIndex serverIndex)
     {
-        if (_syncClients.TryGetValue(serverIndex, out var client))
+        if (_syncClients.TryRemove(serverIndex, out var client))
         {
-            client.Dispose();
+            _ = DisposeClient(serverIndex, client);
+        }
+        if (_clientDisposals.TryGetValue(serverIndex, out var disposal))
+        {
+            try
+            {
+                await disposal.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Disposing the previous client for server {ServerIndex} failed", serverIndex);
+            }
+        }
+        // Another connect for this server may have created a client while this one waited
+        if (_syncClients.TryRemove(serverIndex, out var raced))
+        {
+            await DisposeClient(serverIndex, raced).ConfigureAwait(false);
         }
         return _syncClients[serverIndex] = CreateNewClient(serverIndex);
     }
 
-    private Task ConnectMultiClient(ServerIndex serverIndex)
+    private async Task ConnectMultiClient(ServerIndex serverIndex)
     {
-        return GetOrCreateForServer(serverIndex).CreateConnectionsAsync();
+        var client = await GetOrCreateForServer(serverIndex).ConfigureAwait(false);
+        await client.CreateConnectionsAsync().ConfigureAwait(false);
     }
 
     public void AutoConnectClients()
@@ -263,7 +289,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
                 if (!server.FullPause)
                 {
                     Logger.LogInformation("Auto-login to {ServerName}", server.Name);
-                    await GetOrCreateForServer(server.Id).DalamudUtilOnLogIn().ConfigureAwait(false);
+                    var client = await GetOrCreateForServer(server.Id).ConfigureAwait(false);
+                    await client.DalamudUtilOnLogIn().ConfigureAwait(false);
                 }
                 else
                 {
