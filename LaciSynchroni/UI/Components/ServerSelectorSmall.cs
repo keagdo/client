@@ -50,7 +50,7 @@ namespace LaciSynchroni.UI.Components
             }
         }
 
-        private void ChangeSelectedIndex(int index)
+        public void ChangeSelectedIndex(int index)
         {
             if (_currentServerIndex != index)
             {

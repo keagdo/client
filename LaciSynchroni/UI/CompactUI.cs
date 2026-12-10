@@ -870,6 +870,8 @@ public class CompactUi : WindowMediatorSubscriberBase
         else
             drawFolders.AddRange(groupFolders);
 
+        drawFolders.Add(new DrawBroadcastSyncshellsFolder(_apiController, _pairManager, _tagHandler, _uiSharedService, Mediator, _logger));
+
         var tags = _tagHandler.GetAllTagsSorted();
         foreach (var tag in tags)
         {

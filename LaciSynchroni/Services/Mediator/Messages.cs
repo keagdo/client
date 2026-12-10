@@ -61,6 +61,7 @@ public record DownloadReadyMessage(Guid RequestId) : MessageBase;
 public record DownloadStartedMessage(GameObjectHandler DownloadId, Dictionary<string, FileDownloadStatus> DownloadStatus) : MessageBase;
 public record DownloadFinishedMessage(GameObjectHandler DownloadId) : MessageBase;
 public record UiToggleMessage(Type UiType) : MessageBase;
+public record OpenJoinSyncshellMessage(int ServerIndex, string Gid) : MessageBase;
 public record PlayerUploadingMessage(GameObjectHandler Handler, bool IsUploading) : MessageBase;
 public record ClearProfileDataMessage(ServerBasedUserKey? UserData = null) : MessageBase;
 public record CyclePauseMessage(int ServerIndex, UserData UserData) : MessageBase;

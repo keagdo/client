@@ -41,6 +41,7 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
     private readonly PairManager _pairManager;
     private readonly SyncConfigService _syncConfigService;
     private readonly DalamudUtilService _dalamudUtil;
+    protected DalamudUtilService DalamudUtil => _dalamudUtil;
 
     // This is a bit unfortunate, but some code requires saving of the config. Potentially, we can refactor this late to be less cyclic
     // Potentially, we can move _server out of this class and always use _serverConfigurationManager.
@@ -70,7 +71,16 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
 
     protected int ApiVersion = 33;
 
-    private ServerStorage ServerToUse => _serverConfigurationManager.GetServerByIndex(ServerIndex);
+    /// <summary>Whether this service can list syncshells broadcast by players nearby. Service clients that can override this.</summary>
+    public virtual bool SupportsSyncshellBroadcasts => false;
+
+    /// <summary>
+    /// Syncshells broadcast by players nearby. Kept up to date by service clients that support broadcasts,
+    /// while <see cref="ServerStorage.ReceiveSyncshellBroadcasts"/> is on for this server.
+    /// </summary>
+    public virtual IReadOnlyList<BroadcastSyncshell> BroadcastSyncshells => [];
+
+    protected ServerStorage ServerToUse => _serverConfigurationManager.GetServerByIndex(ServerIndex);
 
     public SyncHubClient(int serverIndex,
         ServerConfigurationManager serverConfigurationManager, PairManager pairManager,
@@ -93,6 +103,14 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
         Mediator.Subscribe<CyclePauseMessage>(this, (msg) => _ = CyclePauseAsync(msg.ServerIndex, msg.UserData));
         Mediator.Subscribe<CensusUpdateMessage>(this, (msg) => _lastCensus = msg);
         Mediator.Subscribe<PauseMessage>(this, (msg) => _ = PauseAsync(msg.ServerIndex, msg.UserData));
+        Mediator.Subscribe<DelayedFrameworkUpdateMessage>(this, (_) => OnDelayedFrameworkUpdate());
+    }
+
+    /// <summary>
+    /// Called on the framework thread about once a second. Service clients override this for periodic work.
+    /// </summary>
+    protected virtual void OnDelayedFrameworkUpdate()
+    {
     }
 
 

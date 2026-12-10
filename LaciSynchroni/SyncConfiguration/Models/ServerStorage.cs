@@ -22,6 +22,7 @@ public class ServerStorage
     public char? ServerIcon { get; set; } = null;
     public bool ForceWebSockets { get; set; } = false;
     public bool Deleted { get; set; } = false;
+    public bool ReceiveSyncshellBroadcasts { get; set; } = true;
     
     // Function prevents it from being serialized
     public string GetAuthServerUri()

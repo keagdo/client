@@ -62,8 +62,17 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
             }
         });
 
+        Mediator.Subscribe<OpenJoinSyncshellMessage>(this, (msg) =>
+        {
+            _prefill = msg;
+            if (IsOpen) ApplyPrefill();
+            IsOpen = true;
+        });
+
         Flags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize;
     }
+
+    private OpenJoinSyncshellMessage? _prefill;
 
     public override void OnOpen()
     {
@@ -76,6 +85,17 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
         {
             _ownPermissions = defaultPermissionsForServer.DeepClone();
         }
+        ApplyPrefill();
+    }
+
+    private void ApplyPrefill()
+    {
+        if (_prefill == null) return;
+        _groupJoinInfo = null;
+        _desiredSyncshellToJoin = _prefill.Gid;
+        if (_apiController.IsServerConnected(_prefill.ServerIndex))
+            _serverSelector.ChangeSelectedIndex(_prefill.ServerIndex);
+        _prefill = null;
     }
 
     protected override void DrawInternal()

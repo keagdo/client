@@ -6,7 +6,7 @@ using LaciSynchroni.SyncConfiguration;
 using Microsoft.Extensions.Logging;
 
 namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
-internal class SyncHubClientLL : SyncHubClient
+internal partial class SyncHubClientLL : SyncHubClient
 {
     public SyncHubClientLL(int serverIndex,
         ServerConfigurationManager serverConfigurationManager, PairManager pairManager,

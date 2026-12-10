@@ -126,6 +126,20 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         return GetClientForServer(index)?.ConnectionDto?.DefaultPreferredPermissions;
     }
 
+    /// <summary>Whether the server's service can list syncshells broadcast nearby. False while no client exists for it yet.</summary>
+    public bool SupportsSyncshellBroadcasts(ServerIndex index)
+    {
+        return GetClientForServer(index)?.SupportsSyncshellBroadcasts ?? false;
+    }
+
+    /// <summary>Syncshells broadcast nearby, from every connected server.</summary>
+    public List<(ServerIndex ServerIndex, BroadcastSyncshell Syncshell)> GetBroadcastSyncshells()
+    {
+        return _syncClients.Where(c => c.Value._serverState == ServerState.Connected)
+            .SelectMany(c => c.Value.BroadcastSyncshells.Select(s => (c.Key, s)))
+            .ToList();
+    }
+
     public bool AnyServerConnected
     {
         get

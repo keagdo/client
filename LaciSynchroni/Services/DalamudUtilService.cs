@@ -338,6 +338,13 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         return ((BattleChara*)ptr)->Character.ContentId.ToString().GetHash256();
     }
 
+    /// <summary>Names of the players currently around, yourself included, by hashed content ID.</summary>
+    public Dictionary<string, string> GetVisiblePlayerNamesByHashedCid()
+    {
+        EnsureIsOnFramework();
+        return _playerCharas.ToDictionary(p => p.Key, p => p.Value.Name, StringComparer.Ordinal);
+    }
+
     public IntPtr GetPlayerPtr()
     {
         EnsureIsOnFramework();

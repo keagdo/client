@@ -1347,6 +1347,19 @@ public class SettingsUi : WindowMediatorSubscriberBase
                         + "Note: If the issue gets resolved at some point this option will be removed.");
                 }
 
+                // Known once Laci has tried to connect to the server this session
+                if (_apiController.SupportsSyncshellBroadcasts(_lastSelectedServerIndex))
+                {
+                    bool receiveBroadcasts = selectedServer.ReceiveSyncshellBroadcasts;
+                    if (ImGui.Checkbox("Show broadcast Syncshells nearby", ref receiveBroadcasts))
+                    {
+                        selectedServer.ReceiveSyncshellBroadcasts = receiveBroadcasts;
+                        _serverConfigurationManager.Save();
+                    }
+                    _uiShared.DrawHelpText("Lists the Syncshells that players around you broadcast on this service, in the \"Broadcast Syncshells\" folder of the main window, so you can join them." + UiSharedService.TooltipSeparator
+                        + "To find them, Laci tells this service where you are or who is around you, as the service's own client does.");
+                }
+
                 ImGuiHelpers.ScaledDummy(5);
 
                 if (ImGui.Checkbox("Use Discord OAuth2 Authentication", ref useOauth))
