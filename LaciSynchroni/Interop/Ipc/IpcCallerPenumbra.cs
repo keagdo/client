@@ -1,4 +1,5 @@
 ﻿using Dalamud.Plugin;
+using LaciSynchroni.FileCache;
 using LaciSynchroni.PlayerData.Handlers;
 using LaciSynchroni.Services;
 using LaciSynchroni.Services.Mediator;
@@ -18,6 +19,7 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
     private readonly DalamudUtilService _dalamudUtil;
     private readonly SyncMediator _syncMediator;
     private readonly RedrawManager _redrawManager;
+    private readonly TransientResourceManager _transientResourceManager;
     private bool _shownPenumbraUnavailable = false;
     private string? _penumbraModDirectory;
     public string? ModDirectory
@@ -56,12 +58,13 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
     private readonly ApiVersion _penumbraApiVersion;
 
     public IpcCallerPenumbra(ILogger<IpcCallerPenumbra> logger, IDalamudPluginInterface pi, DalamudUtilService dalamudUtil,
-        SyncMediator syncMediator, RedrawManager redrawManager) : base(logger, syncMediator)
+        SyncMediator syncMediator, RedrawManager redrawManager, TransientResourceManager transientResourceManager) : base(logger, syncMediator)
     {
         _pi = pi;
         _dalamudUtil = dalamudUtil;
         _syncMediator = syncMediator;
         _redrawManager = redrawManager;
+        _transientResourceManager = transientResourceManager;
         _penumbraInit = Initialized.Subscriber(pi, PenumbraInit);
         _penumbraDispose = Disposed.Subscriber(pi, PenumbraDispose);
         _penumbraResolveModDir = new GetModDirectory(pi);
@@ -328,7 +331,10 @@ public sealed class IpcCallerPenumbra : DisposableMediatorSubscriberBase, IIpcCa
 
     private void ResourceLoaded(IntPtr ptr, string arg1, string arg2)
     {
-        if (ptr != IntPtr.Zero && string.Compare(arg1, arg2, ignoreCase: true, CultureInfo.InvariantCulture) != 0)
+        // Penumbra calls this on the game thread for every resource of every object. Only our own objects are used
+        // (TransientResourceManager drops the rest), so drop them here, before the string compare and the mediator publish.
+        if (ptr != IntPtr.Zero && _transientResourceManager.IsPlayerRelated(ptr)
+            && string.Compare(arg1, arg2, ignoreCase: true, CultureInfo.InvariantCulture) != 0)
         {
             _syncMediator.Publish(new PenumbraResourceLoadMessage(ptr, arg1, arg2));
         }

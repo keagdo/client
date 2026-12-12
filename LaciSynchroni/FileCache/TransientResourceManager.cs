@@ -406,6 +406,9 @@ public sealed class TransientResourceManager : DisposableMediatorSubscriberBase
         _semiTransientResources = null;
     }
 
+    /// <summary>Whether <paramref name="address"/> is one of your own objects this frame (player, minion/mount, pet, companion).</summary>
+    public bool IsPlayerRelated(nint address) => _cachedFrameAddresses.ContainsKey(address);
+
     private void Manager_PenumbraResourceLoadEvent(PenumbraResourceLoadMessage msg)
     {
         var gamePath = msg.GamePath.ToLowerInvariant();
