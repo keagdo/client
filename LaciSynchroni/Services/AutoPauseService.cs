@@ -21,6 +21,8 @@ public sealed class AutoPauseService : DisposableMediatorSubscriberBase, IHosted
     private readonly PlayerPerformanceService _performanceService;
     private readonly PairManager _pairManager;
     private readonly DalamudUtilService _dalamudUtil;
+    // keys whose pair is missing while their server has other pairs online, and since when
+    private readonly Dictionary<string, DateTime> _missingSince = new(StringComparer.Ordinal);
     private CancellationTokenSource _recheckCts = new();
 
     public AutoPauseService(ILogger<AutoPauseService> logger, SyncMediator mediator, PlayerPerformanceConfigService configService,
@@ -114,7 +116,17 @@ public sealed class AutoPauseService : DisposableMediatorSubscriberBase, IHosted
         foreach (var (key, entry) in Snapshot())
         {
             var pair = _pairManager.GetPairByUID(entry.ServerIndex, entry.Uid);
-            if (pair == null) continue;
+            if (pair == null)
+            {
+                if (PairGone(key, entry.ServerIndex))
+                {
+                    lock (Entries) Entries.Remove(key);
+                    save = true;
+                    nearbyChanged |= entry.Nearby;
+                }
+                continue;
+            }
+            _missingSince.Remove(key);
 
             if (pair.IsPaused)
             {
@@ -159,6 +171,26 @@ public sealed class AutoPauseService : DisposableMediatorSubscriberBase, IHosted
 
         if (save) _configService.Save();
         if (nearbyChanged) Mediator.Publish(new RefreshUiMessage());
+    }
+
+    // Unpaired or left the syncshell: the entry would stay forever. Missing for 5+ min while the server has other pairs online
+    // counts as gone (the delay covers the pair list still loading after a connect).
+    private bool PairGone(string key, int serverIndex)
+    {
+        if (_pairManager.GetOnlineUserPairs(serverIndex).Count == 0)
+        {
+            _missingSince.Remove(key);
+            return false;
+        }
+        if (!_missingSince.TryGetValue(key, out var since))
+        {
+            _missingSince[key] = DateTime.UtcNow;
+            return false;
+        }
+        if (DateTime.UtcNow - since < TimeSpan.FromMinutes(5)) return false;
+        _missingSince.Remove(key);
+        Logger.LogDebug("Auto pause {key} dropped: no such pair on server {server}", key, serverIndex);
+        return true;
     }
 
     private void AllowFor(int serverIndex, string uid)
