@@ -204,6 +204,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
     public Task CyclePauseAsync(ServerIndex serverIndex, UserData userData)
     {
         // Use the existing client: GetOrCreateForServer disposes it, which disconnects from the service.
+        // Not connected (also while connecting or reconnecting): do nothing.
+        if (!IsServerConnected(serverIndex)) return Task.CompletedTask;
         return GetClientForServer(serverIndex)?.CyclePauseAsync(serverIndex, userData) ?? Task.CompletedTask;
     }
 

@@ -649,7 +649,12 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
 
             perm.SetPaused(paused: false);
             await UserSetPairPermissions(new UserPermissionsDto(userData, perm)).ConfigureAwait(false);
-        }, cts.Token).ContinueWith((t) => cts.Dispose());
+        }, cts.Token).ContinueWith((t) =>
+        {
+            // the pair wasn't found, the pause wasn't confirmed within 5 s, or the server was disconnected before the unpause (seen in game): the pair may still be paused
+            if (!t.IsCompletedSuccessfully) Logger.LogWarning(t.Exception, "Cycling the pause state of {user} failed or timed out", userData.AliasOrUID);
+            cts.Dispose();
+        });
 
         return Task.CompletedTask;
     }
