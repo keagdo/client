@@ -377,6 +377,8 @@ public class CompactUi : WindowMediatorSubscriberBase
             buttonX -= _uiSharedService.GetIconSize(button.Icon).X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetStyle().ItemSpacing.X;
             ImGui.SameLine();
             ImGui.SetCursorPosX(buttonX);
+            // Own ID per button: two header buttons (or one and the Satellite button) can share an icon
+            using (ImRaii.PushId(button.GetType().FullName ?? button.Tooltip))
             using (ImRaii.PushColor(ImGuiCol.Text, button.Color ?? default, button.Color.HasValue))
             {
                 if (_uiSharedService.IconButton(button.Icon))
