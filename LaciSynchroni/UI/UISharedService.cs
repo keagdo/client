@@ -1025,10 +1025,8 @@ public partial class UiSharedService : DisposableMediatorSubscriberBase
     {
         string text = icon.ToIconString();
 
-        if (!string.IsNullOrEmpty(uniqueId))
-            ImGui.PushID($"{text}-{uniqueId}");
-        else
-            ImGui.PushID(text);
+        // Disposed at the end of the method, so the ID is popped even if drawing throws
+        using var id = ImRaii.PushId(string.IsNullOrEmpty(uniqueId) ? text : $"{text}-{uniqueId}");
 
         Vector2 vector;
         using (IconFont.Push())
@@ -1042,7 +1040,6 @@ public partial class UiSharedService : DisposableMediatorSubscriberBase
             cursorScreenPos.Y + (height ?? ImGui.GetFrameHeight()) / 2f - (vector.Y / 2f));
         using (IconFont.Push())
             windowDrawList.AddText(pos, ImGui.GetColorU32(ImGuiCol.Text), text);
-        ImGui.PopID();
 
         return result;
     }
