@@ -12,15 +12,24 @@ public abstract class DrawFolderBase : IDrawFolder
     public IImmutableList<DrawUserPair> DrawPairs { get; init; }
     protected readonly IImmutableList<Pair> _allPairs;
     protected readonly UiSharedService _uiSharedService;
-    private float _menuWidth = -1;
     public int OnlinePairs => DrawPairs.Count(u => u.Pair.IsOnline);
     public int TotalPairs => _allPairs.Count;
-    // kept outside the instance: CompactUI recreates every folder on each RefreshUiMessage, which made the hover highlight blink
-    private static readonly HashSet<string> _hoveredIds = new(StringComparer.Ordinal);
+    // Hover state and menu width are kept outside the instance: CompactUI recreates every folder on each RefreshUiMessage,
+    // which made the hover highlight blink and an open menu's buttons jump widths.
+    // Hover is stored as the frame it was last seen, so a folder that disappears while hovered isn't highlighted when it returns.
+    private static readonly Dictionary<string, int> _hoveredFrames = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, float> _menuWidths = new(StringComparer.Ordinal);
+    private string? _stateId;
+    private string StateId => _stateId ??= ComponentId; // ComponentId builds a new string on each access
     private bool _wasHovered
     {
-        get => _hoveredIds.Contains(ComponentId);
-        set { if (value) _hoveredIds.Add(ComponentId); else _hoveredIds.Remove(ComponentId); }
+        get => _hoveredFrames.TryGetValue(StateId, out var frame) && frame >= ImGui.GetFrameCount() - 1;
+        set { if (value) _hoveredFrames[StateId] = ImGui.GetFrameCount(); else _hoveredFrames.Remove(StateId); }
+    }
+    private float _menuWidth
+    {
+        get => _menuWidths.TryGetValue(StateId, out var width) ? width : -1;
+        set => _menuWidths[StateId] = value;
     }
     
     protected DrawFolderBase(IImmutableList<DrawUserPair> drawPairs, IImmutableList<Pair> allPairs, UiSharedService uiSharedService)
@@ -131,7 +140,7 @@ public abstract class DrawFolderBase : IDrawFolder
             }
             else
             {
-                _menuWidth = 0;
+                _menuWidths.Remove(StateId);
             }
         }
 

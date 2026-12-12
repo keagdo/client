@@ -30,7 +30,8 @@ public class DrawVisibleTagFolder : DrawCustomTag
     private List<GroupBucket>? _cachedBuckets;
     // static: CompactUI recreates this folder on each RefreshUiMessage, which collapsed open groups and made the hover blink
     private static readonly HashSet<VisibleGroupKey> _openGroups = new(GroupKeyComparer);
-    private static readonly Dictionary<VisibleGroupKey, bool> _hoveredGroups = new(GroupKeyComparer);
+    // frame each group was last hovered (only hovered groups are stored, and a group that disappears while hovered isn't highlighted when it returns)
+    private static readonly Dictionary<VisibleGroupKey, int> _hoveredGroups = new(GroupKeyComparer);
 
     public DrawVisibleTagFolder(
         IImmutableList<DrawUserPair> drawPairs,
@@ -148,7 +149,7 @@ public class DrawVisibleTagFolder : DrawCustomTag
         var headerText = $"{displayName} ({serverCount} servers)";
 
         var isOpen = _openGroups.Contains(key);
-        var wasHovered = _hoveredGroups.TryGetValue(key, out var hovered) && hovered;
+        var wasHovered = _hoveredGroups.TryGetValue(key, out var hoveredFrame) && hoveredFrame >= ImGui.GetFrameCount() - 1;
         var color = ImRaii.PushColor(ImGuiCol.ChildBg, ImGui.GetColorU32(ImGuiCol.FrameBgHovered), wasHovered);
 
         using (ImRaii.Child($"visible-group-row-{key.WorldId}-{key.Name}", new System.Numerics.Vector2(UiSharedService.GetWindowContentRegionWidth() - ImGui.GetCursorPosX(), ImGui.GetFrameHeight()), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
@@ -201,7 +202,8 @@ public class DrawVisibleTagFolder : DrawCustomTag
             ImGui.TextUnformatted(headerText);
         }
         color.Dispose();
-        _hoveredGroups[key] = ImGui.IsItemHovered();
+        if (ImGui.IsItemHovered()) _hoveredGroups[key] = ImGui.GetFrameCount();
+        else _hoveredGroups.Remove(key);
 
         if (!isOpen)
         {

@@ -33,13 +33,20 @@ public class DrawUserPair
     private readonly UiSharedService _uiSharedService;
     private readonly PlayerPerformanceConfigService _performanceConfigService;
     private readonly CharaDataManager _charaDataManager;
-    private float _menuWidth = -1;
-    // kept outside the instance: CompactUI recreates every row on each RefreshUiMessage, which made the hover highlight blink
-    private static readonly HashSet<string> _hoveredIds = new(StringComparer.Ordinal);
+    // Hover state and menu width are kept outside the instance: CompactUI recreates every row on each RefreshUiMessage,
+    // which made the hover highlight blink and an open menu's buttons jump widths.
+    // Hover is stored as the frame it was last seen, so a row that disappears while hovered isn't highlighted when it returns.
+    private static readonly Dictionary<string, int> _hoveredFrames = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, float> _menuWidths = new(StringComparer.Ordinal);
     private bool _wasHovered
     {
-        get => _hoveredIds.Contains(_id);
-        set { if (value) _hoveredIds.Add(_id); else _hoveredIds.Remove(_id); }
+        get => _hoveredFrames.TryGetValue(_id, out var frame) && frame >= ImGui.GetFrameCount() - 1;
+        set { if (value) _hoveredFrames[_id] = ImGui.GetFrameCount(); else _hoveredFrames.Remove(_id); }
+    }
+    private float _menuWidth
+    {
+        get => _menuWidths.TryGetValue(_id, out var width) ? width : -1;
+        set => _menuWidths[_id] = value;
     }
 
     public DrawUserPair(string id, Pair entry, List<GroupFullInfoDto> syncedGroups,
@@ -494,6 +501,10 @@ public class DrawUserPair
             }
 
             ImGui.EndPopup();
+        }
+        else
+        {
+            _menuWidths.Remove(_id);
         }
 
         currentRightSide -= (pauseButtonSize.X + spacingX);
