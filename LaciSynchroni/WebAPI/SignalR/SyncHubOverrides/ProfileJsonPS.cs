@@ -21,13 +21,14 @@ internal static class ProfileJsonPS
     private static readonly JsonSerializerOptions WriteOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>
-    /// Values must match PlayerSync's ProfileStatus enum. NotShared (0) is not displayed.
+    /// Values and labels must match PlayerSync's ProfileStatus enum and ProfileBuilder.StatusLabel. NotShared (0) is not displayed.
     /// </summary>
     private static readonly string[] StatusNames =
-        ["", "Not interested", "Taken", "Open", "Looking", "It's complicated", "Ask me"];
+        ["", "Not Interested", "Taken", "Open", "Looking", "It's Complicated", "Ask Me"];
 
     /// <summary>
     /// Returns the profile as a JSON object, or null when <paramref name="raw"/> is plain text.
+    /// Duplicate keys (also differing only in case) are accepted with the last one winning, like PlayerSync's Newtonsoft reader.
     /// </summary>
     public static JsonObject? TryParse(string? raw)
     {
@@ -35,9 +36,15 @@ internal static class ProfileJsonPS
         if (string.IsNullOrEmpty(raw) || !raw.StartsWith('{')) return null;
         try
         {
-            if (JsonNode.Parse(raw, NodeOptions) is not JsonObject profile) return null;
-            // JsonObject builds its key lookup lazily and throws on keys that differ only in case, so force it here
-            _ = profile.Count;
+            // JsonObject throws on duplicate keys, so read the top level with JsonDocument (which allows them) and copy
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            var profile = new JsonObject(NodeOptions);
+            foreach (var property in doc.RootElement.EnumerateObject())
+            {
+                profile.Remove(property.Name);
+                profile[property.Name] = JsonNode.Parse(property.Value.GetRawText(), NodeOptions);
+            }
             return profile;
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
@@ -46,7 +53,11 @@ internal static class ProfileJsonPS
         }
     }
 
-    public static string GetAboutMe(JsonObject profile) => GetString(profile, AboutMeKey);
+    /// <summary>
+    /// The "about me" text as stored (untrimmed, so editing it in Laci keeps the user's whitespace).
+    /// </summary>
+    public static string GetAboutMe(JsonObject profile)
+        => profile[AboutMeKey] is JsonValue v && v.TryGetValue<string>(out var s) ? s : string.Empty;
 
     /// <summary>
     /// The profile as readable text: preferred name, pronouns, status and interests above the "about me" text.
@@ -76,7 +87,7 @@ internal static class ProfileJsonPS
             if (interests.Count > 0) sb.AppendLine($"Interests: {string.Join(", ", interests)}");
         }
 
-        var aboutMe = GetAboutMe(profile);
+        var aboutMe = GetString(profile, AboutMeKey);
         if (aboutMe.Length > 0)
         {
             if (sb.Length > 0) sb.AppendLine();

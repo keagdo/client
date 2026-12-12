@@ -1,5 +1,7 @@
 using LaciSynchroni.Common.Data;
 using LaciSynchroni.Common.Dto.User;
+using LaciSynchroni.Services.Mediator;
+using LaciSynchroni.SyncConfiguration.Models;
 using Microsoft.Extensions.Logging;
 
 namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
@@ -10,6 +12,10 @@ namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
 /// </summary>
 internal partial class SyncHubClientPS
 {
+    // PlayerSync's limit for the "about me" text (MareSynchronosAPI ProfileValidator.MaxAboutMeLen).
+    // Plain-text descriptions count too: PlayerSync reads them as "about me".
+    private const int MaxAboutMeLength = 445;
+
     public override async Task<UserProfileDto> UserGetProfile(UserDto dto)
     {
         var profile = await base.UserGetProfile(dto).ConfigureAwait(false);
@@ -28,6 +34,15 @@ internal partial class SyncHubClientPS
         if (userDescription.Description == null || !IsConnected)
         {
             await base.UserSetProfile(userDescription).ConfigureAwait(false);
+            return;
+        }
+
+        if (userDescription.Description.Length > MaxAboutMeLength)
+        {
+            Logger.LogWarning("[PS] Profile description has {length} characters, PlayerSync allows {max}; not saved", userDescription.Description.Length, MaxAboutMeLength);
+            Mediator.Publish(new NotificationMessage("Profile not saved",
+                $"PlayerSync profiles allow at most {MaxAboutMeLength} characters of description (yours has {userDescription.Description.Length}). Shorten it and save again.",
+                NotificationType.Warning));
             return;
         }
 

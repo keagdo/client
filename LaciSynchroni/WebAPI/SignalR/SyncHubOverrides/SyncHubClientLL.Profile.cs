@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Processing;
-using System.Net.Http.Headers;
 
 namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
 
@@ -15,10 +14,11 @@ namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
 /// </summary>
 internal partial class SyncHubClientLL
 {
-    // Lightless profile pictures are downloaded and shrunk to Laci's profile picture size
-    private const int MaxPictureBytes = 5 * 1024 * 1024;
+    // Lightless profile pictures are downloaded and shrunk to Laci's profile picture size.
+    // Byte and pixel limits are Lightless's own for profile pictures (ImageAssetLimits.Thumbnail: 2 MiB, 512x512).
+    private const int MaxPictureBytes = 2 * 1024 * 1024;
     private const int MaxPictureDimension = 256;
-    private const long MaxDecodedPixels = 4096L * 4096L;
+    private const long MaxDecodedPixels = 512L * 512L;
     private static readonly TimeSpan PictureDownloadTimeout = TimeSpan.FromSeconds(15);
 
     // Laci's shared HttpClient follows redirects, which could lead a picture request to any address.
@@ -31,7 +31,6 @@ internal partial class SyncHubClientLL
     });
 
     private readonly ServerConfigurationManager _llServerConfigurationManager;
-    private readonly MultiConnectTokenService _llTokenService;
     private readonly HttpClient _llHttpClient;
 
     public override async Task<UserProfileDto> UserGetProfile(UserDto dto)
@@ -39,9 +38,7 @@ internal partial class SyncHubClientLL
         if (!IsConnected) return await base.UserGetProfile(dto).ConfigureAwait(false);
 
         var profile = await _connection!.InvokeAsync<UserProfileDtoLL>(nameof(UserGetProfile), dto).ConfigureAwait(false);
-        var picture = !string.IsNullOrEmpty(profile.ProfilePictureBase64)
-            ? profile.ProfilePictureBase64
-            : await DownloadProfilePictureAsync(profile.ProfilePictureUrl).ConfigureAwait(false);
+        var picture = await DownloadProfilePictureAsync(profile.ProfilePictureUrl).ConfigureAwait(false);
 
         // Own profile: the raw markup, so editing in Laci keeps the colours. The server only overwrites fields that are
         // sent, so saving the description from Laci leaves tags, colours and layout set in Lightless untouched.
@@ -49,13 +46,13 @@ internal partial class SyncHubClientLL
         var isOwnProfile = string.Equals((profile.User ?? dto.User).UID, UID, StringComparison.Ordinal);
         var description = isOwnProfile ? profile.Description : ProfileMarkupLL.StripMarkup(profile.Description);
 
-        return new UserProfileDto(profile.User ?? dto.User, profile.IsModerationDisabled || profile.Disabled, profile.IsNSFW,
+        return new UserProfileDto(profile.User ?? dto.User, profile.IsModerationDisabled, profile.IsNSFW,
             picture, description);
     }
 
     /// <summary>
     /// Downloads a Lightless profile picture and returns it as a base64 PNG, or null if there's none or it fails
-    /// (Laci then shows its default picture). The login token is only sent to the Lightless server itself.
+    /// (Laci then shows its default picture). Lightless serves pictures without login (ProfileImagesController is AllowAnonymous).
     /// </summary>
     private async Task<string?> DownloadProfilePictureAsync(string? url)
     {
@@ -95,8 +92,6 @@ internal partial class SyncHubClientLL
             {
                 request.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
-            var token = await _llTokenService.GetOrUpdateToken(ServerIndex, cts.Token).ConfigureAwait(false);
-            if (!string.IsNullOrEmpty(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
             // Redirects are not followed (they'd lead off the server's origin). Lightless serves the picture directly.
             using var response = await _pictureHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);

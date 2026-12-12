@@ -15,7 +15,6 @@ internal partial class SyncHubClientLL : SyncHubClient
         base(serverIndex, serverConfigurationManager, pairManager, dalamudUtilService, loggerFactory, loggerProvider, mediator, multiConnectTokenService, syncConfigService, httpClient, true)
     {
         _llServerConfigurationManager = serverConfigurationManager;
-        _llTokenService = multiConnectTokenService;
         _llHttpClient = httpClient;
 
         if (syncConfigService.Current.IsAllowedToConnectBlake3())
