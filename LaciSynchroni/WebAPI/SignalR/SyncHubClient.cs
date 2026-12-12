@@ -52,6 +52,10 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
     // SignalR hub connection, one is maintained per server
     protected HubConnection? _connection;
     private bool _isDisposed = false;
+    // Set once the client is disposed. A connect that was already running when it was disposed (still verifying, finding
+    // the hub, getting a token) must not go on to open a connection: that connection would outlive the client and clear
+    // the pairs of the server's next client when it closes.
+    private volatile bool _clientDisposed;
     private bool _initialized;
     private bool _naggedAboutLod = false;
     public ServerState _serverState { get; private set; }
@@ -130,6 +134,8 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
             return;
         }
         
+        if (_clientDisposed) return;
+
         // TODO: remove this temporary config migration stuff
         // Attempt to find the hub URI by trying possible old/new hubs
         _serverState = ServerState.Connecting;
@@ -159,7 +165,7 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
 
     private async Task LoopConnections(String hubUri, CancellationToken cancelReconnectToken)
     {
-        while (_serverState is not ServerState.Connected && !cancelReconnectToken.IsCancellationRequested)
+        while (_serverState is not ServerState.Connected && !cancelReconnectToken.IsCancellationRequested && !_clientDisposed)
         {
             AuthFailureMessage = string.Empty;
             await StopConnectionAsync(ServerState.Disconnected).ConfigureAwait(false);
@@ -220,7 +226,7 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
 
         await UpdateToken(cancellationToken).ConfigureAwait(false);
 
-        if (cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested || _clientDisposed)
         {
             return;
         }
@@ -589,6 +595,7 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
 
     public async Task DisposeAsync()
     {
+        _clientDisposed = true;
         // Important to dispose all subscriptions first, just in case some random event fires that triggers a reconnect or something
         // Make sure to call the override. If you don't, you end up looping between Dispose and DisposeAsync.
         base.Dispose(true);

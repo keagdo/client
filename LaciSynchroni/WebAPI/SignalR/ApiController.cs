@@ -201,7 +201,8 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
 
     private Task DisposeClient(ServerIndex serverIndex, SyncHubClient client)
     {
-        return _clientDisposals[serverIndex] = client.DisposeAsync();
+        // Off the caller's thread, like SyncHubClient.Dispose(): callers include logout and plugin unload
+        return _clientDisposals[serverIndex] = Task.Run(client.DisposeAsync);
     }
 
     public async Task CreateConnectionsAsync(ServerIndex serverIndex)
@@ -255,12 +256,15 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         {
             try
             {
-                await disposal.ConfigureAwait(false);
+                // Bounded: a disconnect that hangs must not block connecting to this server forever
+                await disposal.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                Logger.LogWarning(ex, "Disposing the previous client for server {ServerIndex} failed", serverIndex);
+                Logger.LogWarning(ex, "Disposing the previous client for server {ServerIndex} failed or timed out", serverIndex);
             }
+            // Finished (also failed) disposals are done with; one that timed out stays so the next connect waits again
+            if (disposal.IsCompleted) _clientDisposals.TryRemove(KeyValuePair.Create(serverIndex, disposal));
         }
         // Another connect for this server may have created a client while this one waited
         if (_syncClients.TryRemove(serverIndex, out var raced))
@@ -311,9 +315,10 @@ public sealed partial class ApiController : DisposableMediatorSubscriberBase
         // We can always just Dispose() this - even if the client is currently not connected. Getting rid of them all
         // this way is the safest way to prevent connection leaks. If we'd wait for each of them to disconnect first,
         // we might run into FF14 exiting or similar before they are connected (if you really have to have a lot of connections)
-        foreach (var syncHubClient in _syncClients.Values)
+        // Tracked like any other disposal, so a quick re-login waits for the old clients before connecting again
+        foreach (var (serverIndex, syncHubClient) in _syncClients)
         {
-            syncHubClient.Dispose();
+            _ = DisposeClient(serverIndex, syncHubClient);
         }
         _syncClients.Clear();
     }
