@@ -49,6 +49,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     private ulong? _focusBeforeHover; // ulong.MaxValue = there was no focus target
     private string? _hoveredPlayerName;
     private nint _hoverAddr;
+    private int _hoverMisses;
     private readonly PerformanceCollectorService _performanceCollector;
     private readonly SyncConfigService _configService;
     private uint? _classJobId = 0;
@@ -154,10 +155,13 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
 
     // Focus target (arrow) + outline on the pair hovered in the UI, like Peeping Tom; the previous focus comes back after.
     // Runs every tick from what the last UI draw reported, so a row that stops being drawn (window closed, list rebuilt) still ends the hover.
-    private void UpdateHoverTarget()
+    private void UpdateHoverTarget(bool endNow = false)
     {
         var name = _hoveredPlayerName;
         _hoveredPlayerName = null;
+        // a row can miss reporting its hover for a frame or two (outline/focus flickered); end the hover only after 3 missed ticks
+        if (!string.IsNullOrEmpty(name)) _hoverMisses = 0;
+        else if (!endNow && _hoverAddr != nint.Zero && ++_hoverMisses <= 3) return;
         var addr = string.IsNullOrEmpty(name) || _clientState.IsPvP ? nint.Zero
             : _playerCharas.FirstOrDefault(f => string.Equals(f.Value.Name, name, StringComparison.Ordinal)).Value.Address;
         if (addr == _hoverAddr) return;
@@ -545,6 +549,13 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
 
         Mediator.UnsubscribeAll(this);
         _framework.Update -= FrameworkOnUpdate;
+        // unloading mid-hover: take the outline and focus off the player. Not awaited: inline on the framework thread,
+        // and if unload blocks that thread elsewhere, waiting for it would hang
+        _ = _framework.RunOnFrameworkThread(() =>
+        {
+            _hoveredPlayerName = null;
+            UpdateHoverTarget(endNow: true);
+        });
         return Task.CompletedTask;
     }
 
