@@ -146,7 +146,8 @@ public class StandaloneProfileUi : WindowMediatorSubscriberBase
                 foreach (var group in Pair.UserPair.Groups)
                 {
                     var groupNote = _serverManager.GetNoteForGid(Pair.ServerIndex, group);
-                    var groupName = _pairManager.GroupPairs.First(f => string.Equals(f.Key.GroupFullInfo.GID, group, StringComparison.Ordinal)).Key.GroupFullInfo.GroupAliasOrGID;
+                    // the pair can list a syncshell missing from our group list (seen in game: .First threw on every frame); show its GID then
+                    var groupName = _pairManager.GroupPairs.Keys.FirstOrDefault(f => f.ServerIndex == Pair.ServerIndex && string.Equals(f.GroupFullInfo.GID, group, StringComparison.Ordinal))?.GroupFullInfo.GroupAliasOrGID ?? group;
                     var groupString = string.IsNullOrEmpty(groupNote) ? groupName : $"{groupNote} ({groupName})";
                     ImGui.TextUnformatted("- " + groupString);
                 }
