@@ -96,44 +96,9 @@ public class IdDisplayHandler
 
             using (ImRaii.PushFont(UiBuilder.MonoFont, textIsUid)) ImGui.TextUnformatted(playerText);
 
-            if (ImGui.IsItemHovered())
-            {
-                if (!string.Equals(_lastMouseOverUid, id))
-                {
-                    // Moved straight from another row. If that row is drawn after this one, its "unhovered" branch no longer
-                    // matches _lastMouseOverUid and would never close its popout, so close it here.
-                    if (_popupShown)
-                    {
-                        _mediator.Publish(new ProfilePopoutToggle(Pair: null));
-                        _popupShown = false;
-                    }
-                    _popupTime = DateTime.UtcNow.AddSeconds(_syncConfigService.Current.ProfileDelay);
-                }
-
-                _lastMouseOverUid = id;
-                _lastHoverFrame = ImGui.GetFrameCount();
-
-                if (_popupTime > DateTime.UtcNow || !_syncConfigService.Current.ProfilesShow)
-                {
-                    ImGui.SetTooltip("Left click to switch between UID display and nick" + Environment.NewLine
-                        + "Right click to change nick for " + pair.UserData.AliasOrUID + Environment.NewLine
-                        + "Middle Mouse Button to open their profile in a separate window");
-                }
-                else if (_popupTime < DateTime.UtcNow && !_popupShown)
-                {
-                    _popupShown = true;
-                    _mediator.Publish(new ProfilePopoutToggle(pair));
-                }
-            }
-            else
-            {
-                if (string.Equals(_lastMouseOverUid, id))
-                {
-                    _mediator.Publish(new ProfilePopoutToggle(Pair: null));
-                    _lastMouseOverUid = string.Empty;
-                    _popupShown = false;
-                }
-            }
+            DrawProfileHover(id, pair, ImGui.IsItemHovered(), "Left click to switch between UID display and nick" + Environment.NewLine
+                + "Right click to change nick for " + pair.UserData.AliasOrUID + Environment.NewLine
+                + "Middle Mouse Button to open their profile in a separate window");
 
             if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
             {
@@ -262,6 +227,47 @@ public class IdDisplayHandler
     {
         _editEntry = string.Empty;
         _editComment = string.Empty;
+    }
+
+    // opens the profile popout for pair after the profile delay while hovered (showing tooltip until then), closes it when unhovered
+    internal void DrawProfileHover(string id, Pair pair, bool hovered, string? tooltip)
+    {
+        if (hovered)
+        {
+            if (!string.Equals(_lastMouseOverUid, id))
+            {
+                // Moved straight from another row. If that row is drawn after this one, its "unhovered" branch no longer
+                // matches _lastMouseOverUid and would never close its popout, so close it here.
+                if (_popupShown)
+                {
+                    _mediator.Publish(new ProfilePopoutToggle(Pair: null));
+                    _popupShown = false;
+                }
+                _popupTime = DateTime.UtcNow.AddSeconds(_syncConfigService.Current.ProfileDelay);
+            }
+
+            _lastMouseOverUid = id;
+            _lastHoverFrame = ImGui.GetFrameCount();
+
+            if (_popupTime > DateTime.UtcNow || !_syncConfigService.Current.ProfilesShow)
+            {
+                if (tooltip != null) ImGui.SetTooltip(tooltip);
+            }
+            else if (_popupTime < DateTime.UtcNow && !_popupShown)
+            {
+                _popupShown = true;
+                _mediator.Publish(new ProfilePopoutToggle(pair));
+            }
+        }
+        else
+        {
+            if (string.Equals(_lastMouseOverUid, id))
+            {
+                _mediator.Publish(new ProfilePopoutToggle(Pair: null));
+                _lastMouseOverUid = string.Empty;
+                _popupShown = false;
+            }
+        }
     }
 
     internal void OpenProfile(Pair entry)

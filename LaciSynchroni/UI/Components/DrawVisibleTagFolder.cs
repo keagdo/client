@@ -24,6 +24,7 @@ public class DrawVisibleTagFolder : DrawCustomTag
     private readonly SyncConfigService _configService;
     private readonly SyncMediator _mediator;
     private readonly PlayerPerformanceConfigService _performanceConfigService;
+    private readonly IdDisplayHandler _idDisplayHandler;
 
     private static readonly VisibleGroupKeyComparer GroupKeyComparer = VisibleGroupKeyComparer.Instance;
     private IImmutableList<DrawUserPair>? _lastDrawPairsRef;
@@ -39,13 +40,15 @@ public class DrawVisibleTagFolder : DrawCustomTag
         ApiController apiController,
         SyncConfigService configService,
         SyncMediator mediator,
-        PlayerPerformanceConfigService performanceConfigService)
+        PlayerPerformanceConfigService performanceConfigService,
+        IdDisplayHandler idDisplayHandler)
         : base(TagHandler.CustomVisibleTag, drawPairs, allPairs, tagHandler, uiSharedService)
     {
         _apiController = apiController;
         _configService = configService;
         _mediator = mediator;
         _performanceConfigService = performanceConfigService;
+        _idDisplayHandler = idDisplayHandler;
     }
 
     protected override void DrawOpenedContent()
@@ -201,6 +204,9 @@ public class DrawVisibleTagFolder : DrawCustomTag
         }
         color.Dispose();
         _hoveredGroups[key] = ImGui.IsItemHovered();
+        // profile popout for the collapsed row: the server that draws the player (render lock), else a visible one, else the first
+        var profilePair = members.Find(m => m.Pair.RenderLockOwner == m.Pair.ServerIndex) ?? members.Find(m => m.Pair.IsVisible) ?? members[0];
+        _idDisplayHandler.DrawProfileHover($"visible-group-{key.WorldId}-{key.Name}", profilePair.Pair, _hoveredGroups[key], tooltip: null);
 
         if (!isOpen)
         {

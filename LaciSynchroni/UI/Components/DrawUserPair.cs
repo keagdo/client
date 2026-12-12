@@ -424,6 +424,8 @@ public class DrawUserPair
             ImGui.SameLine(leftSide);
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(displayOverride);
+            // per-server row inside a collapsed group: hovering shows this server's profile
+            _displayHandler.DrawProfileHover("group-server-" + _id, _pair, ImGui.IsItemHovered(), tooltip: null);
             return;
         }
 

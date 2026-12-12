@@ -152,6 +152,9 @@ public class Pair
         return owner == ServerIndex ? Green : Red;
     }
 
+    /// <summary>Server index that currently draws this character (holds its render lock), -1 if none.</summary>
+    public int RenderLockOwner => CachedPlayer?.RenderLockOwner ?? -1;
+
     public void ApplyData(OnlineUserCharaDataDto data)
     {
         _applicationCts = _applicationCts.CancelRecreate();
