@@ -1,3 +1,6 @@
+// Adapted from Lightless (AGPL-3.0, Copyright (c) 2026 Lightless):
+// https://git.lightless-sync.org/Lightless-Sync/LightlessClient/src/branch/master/LightlessSync/Services/Animation/Validation/Codecs/QuantizedPayloadValidator.Layout.cs
+
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 

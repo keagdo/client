@@ -250,6 +250,7 @@ public sealed unsafe class SkeletonResourceGuard(
 
     private void LogMissingBasePose(NativeLookAtGroup* group)
     {
+        notifier.Blocked("a head/eye look-at update on a skeleton that wasn't fully loaded");
         if (!TryBeginWarning(out var suppressed))
             return;
 
@@ -261,6 +262,7 @@ public sealed unsafe class SkeletonResourceGuard(
             (nuint)skeleton,
             skeleton != null ? skeleton->PartialSkeletonCount : 0,
             suppressed);
+        notifier.Identify("look-at skeleton", nint.Zero, (nint)skeleton);
     }
 
     private bool TryBeginWarning(out int suppressed)

@@ -1,3 +1,6 @@
+// Adapted from Lightless (AGPL-3.0, Copyright (c) 2026 Lightless):
+// https://git.lightless-sync.org/Lightless-Sync/LightlessClient/src/branch/master/LightlessSync/Services/Animation/PapHavokRuntimeService.Rebuild.cs (layouts)
+
 using FFXIVClientStructs.Havok.Animation.Animation;
 using FFXIVClientStructs.Havok.Animation.Rig;
 using FFXIVClientStructs.Havok.Common.Base.Container.Array;

@@ -14,19 +14,26 @@ namespace LaciSynchroni.Interop.CrashGuards;
 
 /// <summary>
 /// Tells the user when a crash guard blocked something. Each guard writes its own detailed
-/// (rate-limited) log entry; this adds the on-screen notification and says whose character it was.
+/// (rate-limited) log entry in every build; this adds whose character it was (logged), and in debug builds an
+/// on-screen notification and a chat line. Release builds only log.
 /// </summary>
+// mediator and chatGui are only used in debug builds (notification and chat line), so Release flags them as unread
+#pragma warning disable CS9113
 public sealed class CrashGuardNotifier(ILogger<CrashGuardNotifier> logger, SyncMediator mediator, IFramework framework,
     IObjectTable objectTable, IChatGui chatGui, PairManager pairManager, ServerConfigurationManager serverConfigurationManager,
     ConcurrentPairLockService pairLockService)
+#pragma warning restore CS9113
 {
+#if DEBUG
     // A busy venue can trigger a guard many times per frame, so notify at most this often.
     private static readonly TimeSpan NotificationInterval = TimeSpan.FromMinutes(10);
     private long _nextNotificationTicks;
+#endif
 
-    /// <summary>Safe to call from a hook detour: it only enqueues a mediator message.</summary>
+    /// <summary>Safe to call from a hook detour: it only enqueues a mediator message. Debug builds only.</summary>
     public void Blocked(string what)
     {
+#if DEBUG
         var now = Environment.TickCount64;
         var next = Interlocked.Read(ref _nextNotificationTicks);
         if (now < next || Interlocked.CompareExchange(ref _nextNotificationTicks, now + (long)NotificationInterval.TotalMilliseconds, next) != next)
@@ -36,18 +43,20 @@ public sealed class CrashGuardNotifier(ILogger<CrashGuardNotifier> logger, SyncM
             $"Laci blocked {what} that could have crashed your game, most likely from a pair's modded animation. "
             + "That animation may not play. Details are in /xllog.",
             NotificationType.Warning, TimeSpan.FromSeconds(10)));
+#endif
     }
 
     /// <summary>
     /// Logs whose character a blocked animation or skeleton belonged to and which service synced it; debug builds
-    /// also print it to chat. Call it from the guard's rate-limited log path only. The pointers are only compared,
-    /// never read: the lookup runs on the framework thread, where they may already be gone.
+    /// also print it to chat. Call it from the guard's rate-limited log path only. The hooks run on the framework
+    /// thread, so the lookup is deferred one frame (a character still being built may not be linked to its skeleton
+    /// yet). The pointers are only compared, never read, since by then they may already be gone.
     /// </summary>
     public void Identify(string what, nint animatedSkeleton, nint skeleton)
     {
         if (animatedSkeleton == nint.Zero && skeleton == nint.Zero) return;
 
-        _ = framework.RunOnFrameworkThread(() =>
+        _ = framework.RunOnTick(() =>
         {
             try
             {
@@ -61,7 +70,7 @@ public sealed class CrashGuardNotifier(ILogger<CrashGuardNotifier> logger, SyncM
             {
                 logger.LogDebug(ex, "Could not find whose character the blocked {What} belonged to", what);
             }
-        });
+        }, delayTicks: 1);
     }
 
     private unsafe string DescribeOwner(nint animatedSkeleton, nint skeleton)
@@ -76,10 +85,17 @@ public sealed class CrashGuardNotifier(ILogger<CrashGuardNotifier> logger, SyncM
             var name = player.Name.TextValue;
             var worldId = (ushort)player.HomeWorld.RowId;
             var who = $"{name}@{player.HomeWorld.ValueNullable?.Name.ToString() ?? worldId.ToString()}";
-            // The home world isn't always known on a pair, so a missing one still matches by name
-            var pairs = pairManager.GetOnlineUserPairsAcrossAllServers()
-                .Where(p => string.Equals(p.PlayerName, name, StringComparison.Ordinal) && (p.VisibleHomeWorldId ?? worldId) == worldId)
+            // The home world isn't always known on a pair: match by name and world, and only fall back to pairs
+            // with an unknown world (marked as such) when none matches exactly
+            var sameName = pairManager.GetOnlineUserPairsAcrossAllServers()
+                .Where(p => string.Equals(p.PlayerName, name, StringComparison.Ordinal))
                 .ToList();
+            var pairs = sameName.Where(p => p.VisibleHomeWorldId == worldId).ToList();
+            if (pairs.Count == 0)
+            {
+                pairs = sameName.Where(p => p.VisibleHomeWorldId == null).ToList();
+                if (pairs.Count > 0) who += " (pair's home world unknown, matched by name)";
+            }
             if (pairs.Count == 0) return $"{who}, not a synced pair";
 
             var appliedBy = pairLockService.PeekRenderLock(pairs[0].GetPlayerNameHash());

@@ -1,3 +1,6 @@
+// Adapted from Lightless (AGPL-3.0, Copyright (c) 2026 Lightless):
+// https://git.lightless-sync.org/Lightless-Sync/LightlessClient/src/branch/master/LightlessSync/Services/Animation/Validation/Codecs/QuantizedAnimationHeader.cs
+
 using System.Runtime.InteropServices;
 
 namespace LaciSynchroni.Interop.CrashGuards;
