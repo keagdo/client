@@ -74,6 +74,8 @@ public record OpenBanUserPopupMessage(Pair PairToBan, GroupFullInfoDto GroupFull
 public record OpenCensusPopupMessage() : MessageBase;
 public record OpenBlake3PopupMessage(int ServerIndex) : MessageBase;
 public record OpenSyncshellAdminPanel(GroupFullInfoDto GroupInfo, int ServerIndex) : MessageBase;
+/// <summary>Opens the Join Syncshell window at its permissions step, for a <c>GroupJoin</c> that already succeeded (e.g. an accepted invite).</summary>
+public record OpenJoinSyncshellMessage(int ServerIndex, GroupJoinInfoDto JoinInfo, string Password) : MessageBase;
 public record OpenPermissionWindow(Pair Pair) : MessageBase;
 public record DownloadLimitChangedMessage() : SameThreadMessage;
 public record CensusUpdateMessage(byte Gender, byte RaceId, byte TribeId) : MessageBase;

@@ -23,7 +23,7 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
     private readonly ApiController _apiController;
     private readonly UiSharedService _uiSharedService;
     private readonly ServerConfigurationManager _serverConfigurationManager;
-    private readonly ServerSelectorSmall _serverSelector;
+    private ServerSelectorSmall _serverSelector;
 
     private string _desiredSyncshellToJoin = string.Empty;
     private int _desiredServerForSyncshell = 0;
@@ -32,6 +32,7 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
     private DefaultPermissionsDto _ownPermissions = null!;
     private string _previousPassword = string.Empty;
     private string _syncshellPassword = string.Empty;
+    private OpenJoinSyncshellMessage? _preload;
 
     public JoinSyncshellUI(ILogger<JoinSyncshellUI> logger, SyncMediator mediator,
         UiSharedService uiSharedService, ApiController apiController, PerformanceCollectorService performanceCollectorService, ServerConfigurationManager serverConfigurationManager)
@@ -40,13 +41,7 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
         _uiSharedService = uiSharedService;
         _apiController = apiController;
         _serverConfigurationManager = serverConfigurationManager;
-        _serverSelector = new ServerSelectorSmall(index =>
-        {
-            _desiredServerForSyncshell = index;
-            // Also update default permissions
-            // They must not be null because only connected servers can be connected
-            _ownPermissions = _apiController.GetDefaultPermissionsForServer(index)!.DeepClone();
-        });
+        _serverSelector = new ServerSelectorSmall(OnServerChanged);
         SizeConstraints = new()
         {
             MinimumSize = new(700, 400),
@@ -62,7 +57,33 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
             }
         });
 
+        Mediator.Subscribe<OpenJoinSyncshellMessage>(this, msg =>
+        {
+            _preload = msg;
+            if (IsOpen) ApplyPreload();
+            else IsOpen = true; // OnOpen applies it
+        });
+
         Flags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize;
+    }
+
+    private void OnServerChanged(int index)
+    {
+        _desiredServerForSyncshell = index;
+        // Also update default permissions
+        // They must not be null because only connected servers can be connected
+        _ownPermissions = _apiController.GetDefaultPermissionsForServer(index)!.DeepClone();
+    }
+
+    // Skips the ID/password step: a join that already succeeded elsewhere goes straight to the suggested permissions
+    private void ApplyPreload()
+    {
+        if (_preload == null) return;
+        _serverSelector = new ServerSelectorSmall(OnServerChanged, _preload.ServerIndex);
+        OnServerChanged(_preload.ServerIndex);
+        _groupJoinInfo = _preload.JoinInfo;
+        _previousPassword = _preload.Password;
+        _preload = null;
     }
 
     public override void OnOpen()
@@ -76,6 +97,7 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
         {
             _ownPermissions = defaultPermissionsForServer.DeepClone();
         }
+        ApplyPreload();
     }
 
     protected override void DrawInternal()

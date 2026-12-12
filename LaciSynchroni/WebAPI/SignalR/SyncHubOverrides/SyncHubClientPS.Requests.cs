@@ -1,6 +1,4 @@
 using LaciSynchroni.Common.Data;
-using LaciSynchroni.Common.Data.Enum;
-using LaciSynchroni.Common.Data.Extensions;
 using LaciSynchroni.Common.Dto.Group;
 using LaciSynchroni.PlayerData.Pairs;
 using LaciSynchroni.Services.Mediator;
@@ -176,7 +174,7 @@ internal partial class SyncHubClientPS
     {
         // The invite's RequestId works as the syncshell password
         var joinInfo = await GroupJoin(new GroupPasswordDto(invite.Group, invite.RequestId)).ConfigureAwait(false);
-        if (!joinInfo.Success)
+        if (joinInfo?.Success != true)
         {
             Mediator.Publish(new NotificationMessage("Syncshell Invite",
                 $"Could not join {invite.Group.AliasOrGID}: the invite may have expired, the syncshell may be full, or you may already be in it.",
@@ -184,16 +182,7 @@ internal partial class SyncHubClientPS
             return;
         }
 
-        // Join with our default syncshell permissions, same as finalizing in the Join Syncshell window without changes
-        var defaults = ConnectionDto?.DefaultPreferredPermissions;
-        var joinPermissions = GroupUserPreferredPermissions.NoneSet;
-        joinPermissions.SetDisableSounds(defaults?.DisableGroupSounds ?? false);
-        joinPermissions.SetDisableAnimations(defaults?.DisableGroupAnimations ?? false);
-        joinPermissions.SetDisableVFX(defaults?.DisableGroupVFX ?? false);
-        var joined = await GroupJoinFinalize(new GroupJoinDto(joinInfo.Group, invite.RequestId, joinPermissions)).ConfigureAwait(false);
-
-        Mediator.Publish(new NotificationMessage("Syncshell Invite",
-            joined ? $"Joined syncshell {joinInfo.GroupAliasOrGID}." : $"Could not join syncshell {joinInfo.GroupAliasOrGID}.",
-            joined ? NotificationType.Info : NotificationType.Warning));
+        // Like PlayerSync: review the suggested permissions in the Join Syncshell window, which finalizes the join
+        Mediator.Publish(new OpenJoinSyncshellMessage(ServerIndex, joinInfo, invite.RequestId));
     }
 }
