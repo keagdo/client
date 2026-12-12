@@ -306,7 +306,8 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
                 });
                 await DownloadAndMungeFileHttpClient(serverIndex, fileGroup.Key, requestId, [.. fileGroup], blockFile, progress, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            // Only our own cancellation; an HttpClient timeout also throws OperationCanceledException and is a real error
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 Logger.LogDebug("{dlName}: Detected cancellation of download, partially extracting files for {id}", fi.Name, gameObjectHandler);
             }
@@ -327,6 +328,8 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
                     status.TransferredFiles = 1;
                     status.DownloadStatus = DownloadStatus.Decompressing;
                 }
+                // Cancelled before the block file was created (e.g. while waiting in the queue): nothing to extract
+                if (!File.Exists(blockFile)) return;
                 fileBlockStream = File.OpenRead(blockFile);
                 while (fileBlockStream.Position < fileBlockStream.Length)
                 {
@@ -459,7 +462,8 @@ public partial class FileDownloadManager : DisposableMediatorSubscriberBase
                 }
                 await DownloadFileThrottled(serverIndex,directDownload.DownloadUri, tempFilename, progress, munge, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            // Only our own cancellation; an HttpClient timeout also throws OperationCanceledException and is a real error
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 Logger.LogDebug("{Hash}: Detected cancellation of direct download, discarding file.", directDownload.Hash);
                 _orchestrator.ReleaseDownloadSlot();
