@@ -1,3 +1,4 @@
+using LaciSynchroni.Common.Data;
 using LaciSynchroni.Common.Dto.Group;
 using LaciSynchroni.Common.SignalR;
 using LaciSynchroni.WebAPI.SignalR.Utils;
@@ -74,6 +75,15 @@ public partial class SyncHubClient : IServerHub
     {
         CheckConnection();
         return await _connection!.InvokeAsync<GroupJoinInfoDto>(nameof(GroupJoin), passwordedGroup).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// First join step for a syncshell found through a broadcast, with the <see cref="BroadcastSyncshell.JoinPassword"/> the
+    /// service gave for it. Services whose join password isn't a plain one override this. Finalize with the same password.
+    /// </summary>
+    public virtual Task<GroupJoinInfoDto> GroupJoinBroadcast(GroupData group, string joinPassword)
+    {
+        return GroupJoin(new GroupPasswordDto(group, joinPassword));
     }
 
     public async Task<bool> GroupJoinFinalize(GroupJoinDto passwordedGroup)

@@ -1,4 +1,5 @@
-﻿using LaciSynchroni.Common.Dto.Group;
+﻿using LaciSynchroni.Common.Data;
+using LaciSynchroni.Common.Dto.Group;
 
 namespace LaciSynchroni.WebAPI;
 using ServerIndex = int;
@@ -65,6 +66,11 @@ public partial class ApiController
         return await GetClientForServer(serverIndex)!.GroupJoin(passwordedGroup).ConfigureAwait(false);
     }
     
+    public Task<GroupJoinInfoDto> GroupJoinBroadcastForServer(ServerIndex serverIndex, GroupData group, string joinPassword)
+    {
+        return GetClientForServer(serverIndex)!.GroupJoinBroadcast(group, joinPassword);
+    }
+
     public Task<bool> GroupJoinFinalizeForServer(ServerIndex serverIndex, GroupJoinDto passwordedGroup)
     {
         return GroupJoinFinalize(serverIndex, passwordedGroup);

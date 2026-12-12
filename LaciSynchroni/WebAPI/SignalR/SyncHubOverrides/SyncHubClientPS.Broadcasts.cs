@@ -16,6 +16,7 @@ internal partial class SyncHubClientPS
     private IReadOnlyList<BroadcastSyncshell> _broadcastSyncshells = [];
     private DateTime _nextBroadcastPoll = DateTime.MinValue;
     private int _broadcastPollRunning;
+    private uint _broadcastTerritory;
     // The connection that listening was started on; a new connection (or the server ending it) needs a new start
     private string? _broadcastListeningConnectionId;
     private HubConnection? _broadcastHandlerConnection;
@@ -37,6 +38,15 @@ internal partial class SyncHubClientPS
             }
             return;
         }
+
+        // zoned: the old zone's syncshells are gone, so drop them and look again right away (both reference clients clear on zone switch)
+        var territory = DalamudUtil.GetMapData().TerritoryId;
+        if (territory != _broadcastTerritory)
+        {
+            _broadcastTerritory = territory;
+            _broadcastSyncshells = [];
+            _nextBroadcastPoll = DateTime.MinValue;
+        }
         if (DateTime.UtcNow < _nextBroadcastPoll || DalamudUtil.GetPlayerPtr() == IntPtr.Zero
             || Interlocked.CompareExchange(ref _broadcastPollRunning, 1, 0) != 0) return;
         _nextBroadcastPoll = DateTime.UtcNow + BroadcastPollInterval;
@@ -49,6 +59,7 @@ internal partial class SyncHubClientPS
                 await EnsureBroadcastListening().ConfigureAwait(false);
                 var broadcasts = await _connection!.InvokeAsync<List<GroupBroadcastDtoPS>>("BroadcastReceive", location).ConfigureAwait(false);
                 Logger.LogTrace("[PS] {count} syncshell broadcasts received", broadcasts.Count);
+                if (_broadcastTerritory != territory) return; // you zoned meanwhile
                 _broadcastSyncshells = broadcasts.DistinctBy(b => b.Group.GID, StringComparer.Ordinal)
                     // No join password from PlayerSync: the join dialog asks for it (empty for passwordless syncshells)
                     .Select(b => new BroadcastSyncshell(b.Group, b.Owner.AliasOrUID, b.CurrentMemberCount, null,

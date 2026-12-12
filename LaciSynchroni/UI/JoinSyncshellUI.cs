@@ -62,7 +62,7 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
             }
         });
 
-        Mediator.Subscribe<OpenJoinSyncshellMessage>(this, (msg) =>
+        Mediator.Subscribe<PrefillJoinSyncshellMessage>(this, (msg) =>
         {
             _prefill = msg;
             if (IsOpen) ApplyPrefill();
@@ -72,7 +72,7 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
         Flags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize;
     }
 
-    private OpenJoinSyncshellMessage? _prefill;
+    private PrefillJoinSyncshellMessage? _prefill;
 
     public override void OnOpen()
     {
@@ -93,9 +93,26 @@ internal class JoinSyncshellUI : WindowMediatorSubscriberBase
         if (_prefill == null) return;
         _groupJoinInfo = null;
         _desiredSyncshellToJoin = _prefill.Gid;
-        if (_apiController.IsServerConnected(_prefill.ServerIndex))
-            _serverSelector.ChangeSelectedIndex(_prefill.ServerIndex);
+        var prefill = _prefill;
         _prefill = null;
+        if (!_apiController.IsServerConnected(prefill.ServerIndex)) return;
+        _serverSelector.ChangeSelectedIndex(prefill.ServerIndex);
+        // A broadcast syncshell comes with its join password: skip the password step and show its suggested permissions
+        if (prefill.JoinPassword != null) _ = PrepareBroadcastJoin(prefill.ServerIndex, prefill.Gid, prefill.JoinPassword);
+    }
+
+    private async Task PrepareBroadcastJoin(int serverIndex, string gid, string joinPassword)
+    {
+        try
+        {
+            var info = await _apiController.GroupJoinBroadcastForServer(serverIndex, new GroupData(gid), joinPassword).ConfigureAwait(false);
+            _previousPassword = joinPassword;
+            _groupJoinInfo = info;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Preparing to join broadcast syncshell {gid} on server {server} failed", gid, serverIndex);
+        }
     }
 
     protected override void DrawInternal()

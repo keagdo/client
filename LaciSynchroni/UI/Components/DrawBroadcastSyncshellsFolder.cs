@@ -157,37 +157,7 @@ public class DrawBroadcastSyncshellsFolder : IDrawFolder
         else _hoveredIds.Remove(id);
     }
 
+    // Through the join dialog, which shows the syncshell's suggested permissions before joining (also with a join password)
     private void Join(int serverIndex, BroadcastSyncshell syncshell)
-    {
-        var defaults = _apiController.GetDefaultPermissionsForServer(serverIndex);
-        if (syncshell.JoinPassword == null || defaults == null)
-        {
-            _mediator.Publish(new OpenJoinSyncshellMessage(serverIndex, syncshell.Group.GID));
-            return;
-        }
-
-        // Joins with your preferred default Syncshell permissions, as the join dialog does when you keep them
-        var permissions = GroupUserPreferredPermissions.NoneSet;
-        permissions.SetDisableSounds(defaults.DisableGroupSounds);
-        permissions.SetDisableAnimations(defaults.DisableGroupAnimations);
-        permissions.SetDisableVFX(defaults.DisableGroupVFX);
-        _ = JoinDirectly(serverIndex, new GroupJoinDto(syncshell.Group, syncshell.JoinPassword, permissions));
-    }
-
-    private async Task JoinDirectly(int serverIndex, GroupJoinDto dto)
-    {
-        try
-        {
-            if (!await _apiController.GroupJoinFinalizeForServer(serverIndex, dto).ConfigureAwait(false))
-            {
-                _mediator.Publish(new NotificationMessage("Couldn't join Syncshell",
-                    $"Joining {dto.Group.AliasOrGID} failed: it may be full, closed to new members, or you may be banned from it.",
-                    SyncConfiguration.Models.NotificationType.Warning));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Joining broadcast syncshell {gid} on server {server} failed", dto.Group.GID, serverIndex);
-        }
-    }
+        => _mediator.Publish(new PrefillJoinSyncshellMessage(serverIndex, syncshell.Group.GID, syncshell.JoinPassword));
 }
