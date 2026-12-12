@@ -79,14 +79,8 @@ public sealed class PairManager : DisposableMediatorSubscriberBase
 
     public Pair? GetPairByUID(int serverIndex, string uid)
     {
-        var existingPair =
-            _allClientPairs.FirstOrDefault(f => string.Equals(f.Key.UserData.UID, uid, StringComparison.Ordinal) && f.Key.ServerIndex == serverIndex);
-        if (!Equals(existingPair, default(KeyValuePair<ServerBasedUserKey, Pair>)))
-        {
-            return existingPair.Value;
-        }
-
-        return null;
+        // the comparer matches on UID + server only, so this is a hash lookup instead of a scan over every pair
+        return _allClientPairs.TryGetValue(new ServerBasedUserKey(new UserData(uid), serverIndex), out var pair) ? pair : null;
     }
 
     public void AddUserPair(UserFullPairDto dto, int serverIndex)

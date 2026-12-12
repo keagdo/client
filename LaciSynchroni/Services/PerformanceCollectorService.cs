@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace LaciSynchroni.Services;
@@ -22,7 +23,9 @@ public sealed class PerformanceCollectorService : IHostedService
         _syncConfigService = syncConfigService;
     }
 
-    public T LogPerformance<T>(object sender, CustomInterpolatedStringHandler counterName, Func<T> func, int maxEntries = 10000)
+    public bool IsEnabled => _syncConfigService.Current.LogPerformance;
+
+    public T LogPerformance<T>(object sender, [InterpolatedStringHandlerArgument("")] CustomInterpolatedStringHandler counterName, Func<T> func, int maxEntries = 10000)
     {
         if (!_syncConfigService.Current.LogPerformance) return func.Invoke();
 
@@ -49,7 +52,7 @@ public sealed class PerformanceCollectorService : IHostedService
         }
     }
 
-    public void LogPerformance(object sender, CustomInterpolatedStringHandler counterName, Action act, int maxEntries = 10000)
+    public void LogPerformance(object sender, [InterpolatedStringHandlerArgument("")] CustomInterpolatedStringHandler counterName, Action act, int maxEntries = 10000)
     {
         if (!_syncConfigService.Current.LogPerformance) { act.Invoke(); return; }
 

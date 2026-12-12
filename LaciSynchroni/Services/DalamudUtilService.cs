@@ -53,7 +53,8 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     private string _lastGlobalBlockReason = string.Empty;
     private uint _lastZone = 0;
     private readonly Dictionary<string, (string Name, nint Address)> _playerCharas = new(StringComparer.Ordinal);
-    private readonly List<string> _notUpdatedCharas = [];
+    private readonly HashSet<string> _notUpdatedCharas = new(StringComparer.Ordinal);
+    private readonly Dictionary<ulong, string> _cidHashes = [];
     private bool _sentBetweenAreas = false;
     private Lazy<ulong> _cid;
 
@@ -641,7 +642,7 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
             _performanceCollector.LogPerformance(this, $"ObjTableToCharas",
                 () =>
                 {
-                    _notUpdatedCharas.AddRange(_playerCharas.Keys);
+                    _notUpdatedCharas.UnionWith(_playerCharas.Keys);
 
                     for (int i = 0; i < 200; i += 2)
                     {
@@ -655,8 +656,13 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
                             continue;
                         }
 
-                        var charaName = ((GameObject*)chara.Address)->NameString;
-                        var hash = GetHashedCIDFromPlayerPointer(chara.Address);
+                        // Runs every frame for every player around: skip the ContentId string and the name read when nothing changed.
+                        var cid = ((BattleChara*)chara.Address)->Character.ContentId;
+                        if (!_cidHashes.TryGetValue(cid, out var hash))
+                            _cidHashes[cid] = hash = GetHashedCIDFromPlayerPointer(chara.Address);
+                        var charaName = _playerCharas.TryGetValue(hash, out var known) && known.Address == chara.Address && !string.IsNullOrEmpty(known.Name)
+                            ? known.Name
+                            : ((GameObject*)chara.Address)->NameString;
                         if (!IsAnythingDrawing)
                             CheckCharacterForDrawing(chara.Address, charaName);
                         _notUpdatedCharas.Remove(hash);

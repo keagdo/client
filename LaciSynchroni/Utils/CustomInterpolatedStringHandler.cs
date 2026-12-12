@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using LaciSynchroni.Services;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace LaciSynchroni.Utils;
@@ -6,22 +7,24 @@ namespace LaciSynchroni.Utils;
 [InterpolatedStringHandler]
 public readonly ref struct CustomInterpolatedStringHandler
 {
-    readonly StringBuilder _logMessageStringbuilder;
+    readonly StringBuilder? _logMessageStringbuilder;
 
-    public CustomInterpolatedStringHandler(int literalLength, int formattedCount)
+    // With perf logging off (the default) the label is never built: no StringBuilder, no formatting of its parts.
+    public CustomInterpolatedStringHandler(int literalLength, int formattedCount, PerformanceCollectorService collector, out bool shouldAppend)
     {
-        _logMessageStringbuilder = new StringBuilder(literalLength);
+        shouldAppend = collector.IsEnabled;
+        _logMessageStringbuilder = shouldAppend ? new StringBuilder(literalLength) : null;
     }
 
     public void AppendLiteral(string s)
     {
-        _logMessageStringbuilder.Append(s);
+        _logMessageStringbuilder!.Append(s);
     }
 
     public void AppendFormatted<T>(T t)
     {
-        _logMessageStringbuilder.Append(t);
+        _logMessageStringbuilder!.Append(t);
     }
 
-    public string BuildMessage() => _logMessageStringbuilder.ToString();
+    public string BuildMessage() => _logMessageStringbuilder?.ToString() ?? string.Empty;
 }
