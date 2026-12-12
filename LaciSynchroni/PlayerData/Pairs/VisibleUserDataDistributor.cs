@@ -16,6 +16,8 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
     private readonly PairManager _pairManager;
     private CharacterData? _lastCreatedData;
     private CharacterData? _dataCreatedWhileFrozen;
+    // builds arrive on any thread, the freeze toggle on the framework thread; this keeps an older build from being pushed after a newer one
+    private readonly Lock _freezeLock = new();
     private CharacterData? _uploadingCharacterData = null;
     private readonly List<ServerBasedUserKey> _previouslyVisiblePlayers = [];
     private Task<CharacterData>? _fileUploadTask = null;
@@ -34,24 +36,31 @@ public class VisibleUserDataDistributor : DisposableMediatorSubscriberBase
         Mediator.Subscribe<DelayedFrameworkUpdateMessage>(this, (_) => FrameworkOnUpdate());
         Mediator.Subscribe<CharacterDataCreatedMessage>(this, (msg) =>
         {
-            if (IsFrozen)
+            lock (_freezeLock)
             {
                 // Pairs (including newly visible ones) keep getting the frozen data; the latest is applied on unfreeze.
-                _dataCreatedWhileFrozen = msg.CharacterData;
-                return;
+                // Nothing built yet (frozen right after login): the first build is what gets frozen, or pairs would get nothing.
+                if (IsFrozen && _lastCreatedData != null)
+                {
+                    _dataCreatedWhileFrozen = msg.CharacterData;
+                    return;
+                }
+                StoreAndPush(msg.CharacterData);
             }
-            StoreAndPush(msg.CharacterData);
         });
         Mediator.Subscribe<SyncFreezeMessage>(this, (msg) =>
         {
-            var frozen = msg.Frozen ?? !IsFrozen;
-            if (frozen == IsFrozen) return;
-            IsFrozen = frozen;
-            Logger.LogInformation("Sync freeze: {frozen}", frozen);
-            if (!frozen && _dataCreatedWhileFrozen != null)
+            lock (_freezeLock)
             {
-                StoreAndPush(_dataCreatedWhileFrozen);
-                _dataCreatedWhileFrozen = null;
+                var frozen = msg.Frozen ?? !IsFrozen;
+                if (frozen == IsFrozen) return;
+                IsFrozen = frozen;
+                Logger.LogInformation("Sync freeze: {frozen}", frozen);
+                if (!frozen && _dataCreatedWhileFrozen != null)
+                {
+                    StoreAndPush(_dataCreatedWhileFrozen);
+                    _dataCreatedWhileFrozen = null;
+                }
             }
         });
 
