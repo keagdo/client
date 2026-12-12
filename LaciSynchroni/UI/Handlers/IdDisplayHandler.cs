@@ -100,6 +100,13 @@ public class IdDisplayHandler
             {
                 if (!string.Equals(_lastMouseOverUid, id))
                 {
+                    // Moved straight from another row. If that row is drawn after this one, its "unhovered" branch no longer
+                    // matches _lastMouseOverUid and would never close its popout, so close it here.
+                    if (_popupShown)
+                    {
+                        _mediator.Publish(new ProfilePopoutToggle(Pair: null));
+                        _popupShown = false;
+                    }
                     _popupTime = DateTime.UtcNow.AddSeconds(_syncConfigService.Current.ProfileDelay);
                 }
 
@@ -242,7 +249,8 @@ public class IdDisplayHandler
 
     // The hovered row can vanish or move (pair went offline, folder collapsed) before it reports "unhovered",
     // so the popout asks every frame and closes itself once no row has been hovered for a couple of frames.
-    internal bool ProfileHoverLost()
+    // Resets the hover state when it returns true.
+    internal bool ResetIfHoverLost()
     {
         if (ImGui.GetFrameCount() - _lastHoverFrame <= 2) return false;
         _lastMouseOverUid = string.Empty;

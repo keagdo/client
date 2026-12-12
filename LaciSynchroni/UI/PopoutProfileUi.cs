@@ -84,7 +84,7 @@ public class PopoutProfileUi : WindowMediatorSubscriberBase
     protected override void DrawInternal()
     {
         if (_pair == null) return;
-        if (_idDisplayHandler.ProfileHoverLost())
+        if (_idDisplayHandler.ResetIfHoverLost())
         {
             Mediator.Publish(new ProfilePopoutToggle(Pair: null));
             return;
