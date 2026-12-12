@@ -36,6 +36,7 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
     private long _belowSince = -1, _aboveSince = -1, _nextStep;
     // how many players may show mods because of the FPS target; null = no FPS limit right now
     private int? _fpsAllowance;
+    private bool? _windowActive;
 
     public DynamicLimitService(ILogger<DynamicLimitService> logger, SyncMediator mediator, PlayerPerformanceConfigService configService,
         PlayerPerformanceService performanceService, PairManager pairManager, DalamudUtilService dalamudUtil) : base(logger, mediator)
@@ -66,8 +67,18 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
     private void CountFrame()
     {
         _frames++;
-        if (_fpsWatch.ElapsedMilliseconds < 1000) return;
-        Fps = _frames * 1000f / _fpsWatch.ElapsedMilliseconds;
+        long ms = _fpsWatch.ElapsedMilliseconds;
+        if (ms < 1000) return;
+        if (ms > 2000)
+        {
+            // no frames counted for a while (loading screen, cutscene): not a real sample, and the arrival stutter isn't either
+            _belowSince = _aboveSince = -1;
+            _nextStep = Environment.TickCount64 + 2 * Math.Max(1, _configService.Current.DynamicCheckSeconds) * 1000L;
+        }
+        else
+        {
+            Fps = _frames * 1000f / ms;
+        }
         _frames = 0;
         _fpsWatch.Restart();
     }
@@ -82,13 +93,13 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         if (now < _nextStep || _dalamudUtil.IsZoning || _dalamudUtil.IsInCutscene || _dalamudUtil.IsInGpose) return;
         _nextStep = now + Math.Max(1, config.DynamicCheckSeconds) * 1000L;
 
-        var candidates = GetCandidates(config, out var exemptLimited);
+        var candidates = GetCandidates(config, now, out var mustLift, out var mustLiftWhy);
         LimitedCount = candidates.Count(c => c.Limited);
 
-        // exemptions changed or the feature is off: give players back, one per check
-        if (exemptLimited != null && CanChange(exemptLimited.Key, now, config))
+        // exempt now, or paused by us but no longer nearby: give players back, one per check
+        if (mustLift != null)
         {
-            Lift(exemptLimited, now, "exempt");
+            Lift(mustLift, now, mustLiftWhy);
             return;
         }
 
@@ -133,7 +144,11 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
     private void UpdateFpsAllowance(PlayerPerformanceConfig config, long now, int activeCount, int limitedCount)
     {
         // the game caps the FPS of an inactive window: that's not a reason to filter anyone
-        if (!config.DynamicFpsEnabled || !GameWindowIsActive())
+        bool windowActive = GameWindowIsActive();
+        if (windowActive != _windowActive && config.DynamicFpsEnabled)
+            Logger.LogDebug(windowActive ? "Dynamic limits: game window active again, FPS limits resume" : "Dynamic limits: game window inactive, FPS limits on hold (nobody limited or lifted for FPS)");
+        _windowActive = windowActive;
+        if (!config.DynamicFpsEnabled || !windowActive)
         {
             _belowSince = _aboveSince = -1;
             if (!config.DynamicFpsEnabled) _fpsAllowance = null;
@@ -144,74 +159,81 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         if (Fps < config.DynamicFpsTarget)
         {
             _aboveSince = -1;
-            if (_belowSince < 0) _belowSince = now;
+            // nobody shown to take out: low FPS isn't caused by synced players, so don't lower the limit
+            if (activeCount == 0) _belowSince = -1;
+            else if (_belowSince < 0) _belowSince = now;
             else if (now - _belowSince >= hold)
             {
                 _fpsAllowance = Math.Max(0, Math.Min(_fpsAllowance ?? activeCount, activeCount) - 1);
                 _belowSince = now;
             }
         }
-        else if (Fps >= config.DynamicFpsTarget + config.DynamicFpsHeadroom)
+        else
         {
             _belowSince = -1;
             if (_aboveSince < 0) _aboveSince = now;
-            else if (_fpsAllowance != null && now - _aboveSince >= Math.Max(1, config.DynamicMinSwitchSeconds) * 1000L)
+            // above target + headroom for the minimum time brings one back; at a frame cap (e.g. 60 fps) the headroom
+            // may never be reached, so staying at or above the target for twice that long does too
+            long wait = Math.Max(1, config.DynamicMinSwitchSeconds) * 1000L * (Fps >= config.DynamicFpsTarget + config.DynamicFpsHeadroom ? 1 : 2);
+            if (_fpsAllowance != null && now - _aboveSince >= wait)
             {
                 _fpsAllowance++;
                 if (_fpsAllowance >= activeCount + limitedCount) _fpsAllowance = null;
                 _aboveSince = now;
             }
         }
-        else
-        {
-            _belowSince = _aboveSince = -1; // between target and target + headroom: hold steady
-        }
     }
 
-    private unsafe List<Candidate> GetCandidates(PlayerPerformanceConfig config, out Candidate? exemptLimited)
+    private unsafe List<Candidate> GetCandidates(PlayerPerformanceConfig config, long now, out Candidate? mustLift, out string mustLiftWhy)
     {
-        exemptLimited = null;
+        Candidate? lift = null;
+        string liftWhy = string.Empty;
         var camera = CameraManager.Instance()->CurrentCamera;
         Vector3 cameraPos = camera == null ? Vector3.Zero : new(camera->Position.X, camera->Position.Y, camera->Position.Z);
         List<Candidate> result = [];
+
+        void Add(Pair pair, string key, nint address, bool limited, AutoPauseEntry? pausedEntry)
+        {
+            var chara = (Character*)address;
+            var position = new Vector3(chara->GameObject.Position.X, chara->GameObject.Position.Y, chara->GameObject.Position.Z);
+            var candidate = new Candidate(pair, key, Badness(config, pair, pausedEntry, Vector3.Distance(cameraPos, position)), limited, pausedEntry);
+            if (!IsExempt(config, pair, chara)) result.Add(candidate);
+            else if (limited && lift == null && CanChange(key, now, config)) { lift = candidate; liftWhy = "exempt"; }
+        }
 
         Dictionary<string, AutoPauseEntry> pausedByUs;
         lock (config.AutoPauses)
             pausedByUs = config.AutoPauses.Where(e => e.Value.Reason == AutoPauseReason.Dynamic).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
 
+        // a paused pair is offline to us (no CachedPlayer), so it never shows up below: look it up the way AutoPauseService does
+        foreach (var (key, entry) in pausedByUs)
+        {
+            var pair = _pairManager.GetPairByUID(entry.ServerIndex, entry.Uid);
+            if (pair == null || !pair.IsPaused) continue; // server not connected, or unpaused by hand (AutoPauseService drops the entry)
+            var address = string.IsNullOrEmpty(entry.Ident) ? nint.Zero : _dalamudUtil.FindPlayerByNameHash(entry.Ident).Address;
+            if (address != nint.Zero) Add(pair, key, address, true, entry);
+            else if (lift == null && CanChange(key, now, config))
+            {
+                // not nearby: keeping them paused saves nothing, and would leave them paused for good
+                lift = new Candidate(pair, key, 0, true, entry);
+                liftWhy = "no longer nearby";
+            }
+        }
+
         foreach (var pair in _pairManager.GetOnlineUserPairsAcrossAllServers())
         {
             var key = TimedPauseService.Key(pair.ServerIndex, pair.UserData.UID);
-            pausedByUs.TryGetValue(key, out var pausedEntry);
+            if (pausedByUs.ContainsKey(key)) continue;
             bool filteredByUs = _filtered.Contains(key);
-
-            nint address;
-            if (pausedEntry != null)
-            {
-                if (!pair.IsPaused) continue; // unpaused by hand; AutoPauseService drops the entry
-                address = string.IsNullOrEmpty(pausedEntry.Ident) ? nint.Zero : _dalamudUtil.FindPlayerByNameHash(pausedEntry.Ident).Address;
-            }
-            else
-            {
-                // only the server that draws this player may change them, and never someone filtered by the auto-pause limits
-                if (!pair.IsVisible || pair.IsPaused || pair.RenderLockOwner != pair.ServerIndex) continue;
-                if (pair.IsFiltered && !filteredByUs) continue;
-                address = pair.PlayerAddress;
-            }
-            if (address == nint.Zero) continue;
-
-            bool limited = pausedEntry != null || filteredByUs;
-            var chara = (Character*)address;
-            var position = new Vector3(chara->GameObject.Position.X, chara->GameObject.Position.Y, chara->GameObject.Position.Z);
-            var candidate = new Candidate(pair, key, Badness(config, pair, pausedEntry, Vector3.Distance(cameraPos, position)), limited, pausedEntry);
-
-            if (IsExempt(config, pair, chara))
-            {
-                if (limited) exemptLimited ??= candidate;
-                continue;
-            }
-            result.Add(candidate);
+            // only the server that draws this player may change them, and never someone filtered by the auto-pause limits
+            if (!pair.IsVisible || pair.IsPaused || pair.RenderLockOwner != pair.ServerIndex) continue;
+            if (pair.IsFiltered && !filteredByUs) continue;
+            if (pair.PlayerAddress == nint.Zero) continue;
+            Add(pair, key, pair.PlayerAddress, filteredByUs, null);
         }
+
+        mustLift = lift;
+        mustLiftWhy = liftWhy;
         return result;
     }
 

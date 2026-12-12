@@ -152,6 +152,9 @@ public class Pair
         return owner == ServerIndex ? Green : Red;
     }
 
+    /// <summary>Server index that currently draws this character (holds its render lock), -1 if none.</summary>
+    public int RenderLockOwner => CachedPlayer?.RenderLockOwner ?? -1;
+
     public void ApplyData(OnlineUserCharaDataDto data)
     {
         _applicationCts = _applicationCts.CancelRecreate();
@@ -196,7 +199,6 @@ public class Pair
     public Task SetDynamicLimitAsync(SyncConfiguration.Models.AutoPauseEntry? limit) => CachedPlayer?.SetDynamicLimitAsync(limit) ?? Task.CompletedTask;
     public bool IsFiltered => CachedPlayer?.IsFiltered ?? false;
     public nint PlayerAddress => CachedPlayer?.PlayerCharacter ?? nint.Zero;
-    public int RenderLockOwner => CachedPlayer?.RenderLockOwner ?? -1;
     /// <summary>Set while "Filter, don't Pause" keeps this player vanilla: why, and their stats.</summary>
     public SyncConfiguration.Models.AutoPauseEntry? FilterInfo => CachedPlayer?.FilterInfo;
 

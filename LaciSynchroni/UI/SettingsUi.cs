@@ -1348,7 +1348,8 @@ public class SettingsUi : WindowMediatorSubscriberBase
 
         bool fps = perf.DynamicFpsEnabled;
         if (ImGui.Checkbox("Frame rate target", ref fps)) { perf.DynamicFpsEnabled = fps; _playerPerformanceConfigService.Save(); }
-        _uiShared.DrawHelpText("Takes out one more player each check while your frame rate stays below the target, and brings one back after it has stayed above target + headroom for the minimum time."
+        _uiShared.DrawHelpText("Takes out one more player each check while your frame rate stays below the target, and brings one back after it has stayed above target + headroom for the minimum time (or at or above the target for twice that time, so a frame cap like 60 fps works)."
+            + UiSharedService.TooltipSeparator + "Set the target below your frame cap, or everyone nearby ends up taken out."
             + UiSharedService.TooltipSeparator + "Ignored while the game window isn't focused, since the game may cap the frame rate then.");
         using (ImRaii.Disabled(!fps))
         {
