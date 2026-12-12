@@ -47,6 +47,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
     private Guid _penumbraCollection;
     private bool _redrawOnNextApplication = false;
     private volatile bool _retryAfterTimeout = false;
+    // the data hash whose timed-out application was retried; each hash is retried once, so a player the game never draws isn't retried forever
+    private string? _retriedHash;
     private readonly ServerStorage _serverInfo;
 
     public PairHandler(ILogger<PairHandler> logger, Pair pair,
@@ -153,12 +155,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     public void ApplyCharacterData(Guid applicationBase, CharacterData characterData, bool forceApplyCustomization = false)
     {
-        // a timed-out application left the player half applied: the next one must apply everything, not a diff
-        if (_retryAfterTimeout)
-        {
-            _retryAfterTimeout = false;
-            forceApplyCustomization = true;
-        }
+        // a timed-out application left the player half applied: the next one must apply everything, not a diff.
+        // The flag is only cleared once an application really starts (below), so GPose, a cutscene or the render lock don't lose it.
+        if (_retryAfterTimeout) forceApplyCustomization = true;
 
         if (_dalamudUtil.IsInCombatOrPerforming)
         {
@@ -213,6 +212,7 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             return;
         }
 
+        _retryAfterTimeout = false;
         Mediator.Publish(new EventMessage(new Event(PlayerName, Pair.UserData, GetType().Name, EventSeverity.Informational,
             "Applying Character Data")));
 
@@ -497,11 +497,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         _applicationCancellationTokenSource = _applicationCancellationTokenSource.CancelRecreate() ?? new CancellationTokenSource();
         var token = _applicationCancellationTokenSource.Token;
 
-        _applicationTask = ApplyCharacterDataAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, moddedPaths, token);
+        _applicationTask = ApplyCharacterDataAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, moddedPaths, token, downloadToken);
     }
 
     private async Task ApplyCharacterDataAsync(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData, bool updateModdedPaths, bool updateManip,
-        Dictionary<(string GamePath, string? Hash), string> moddedPaths, CancellationToken token)
+        Dictionary<(string GamePath, string? Hash), string> moddedPaths, CancellationToken token, CancellationToken downloadToken)
     {
         try
         {
@@ -551,7 +551,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 		{
 			// Release render lock when an application is cancelled so another server can take over
 			_concurrentPairLockService.ReleaseRenderLock(PlayerNameHash, Pair.ServerIndex);
-			if (!token.IsCancellationRequested)
+			// newer data cancels only the download token, so check both: retrying this older data would replace the newer
+			if (!token.IsCancellationRequested && !downloadToken.IsCancellationRequested)
 			{
 				// not superseded (new data, zone, combat, dispose): an internal timeout, e.g. the game kept the player unrendered.
 				// Keep the data and apply it again once the player is drawn (FrameworkUpdate).
@@ -630,10 +631,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             Logger.LogTrace("{this} visibility changed, now: {visi}", this, IsVisible);
         }
         else if (_retryAfterTimeout && IsVisible && _cachedData != null
+                 && !string.Equals(_cachedData.DataHash.Value, _retriedHash, StringComparison.Ordinal)
                  && _charaHandler?.CurrentDrawCondition == GameObjectHandler.DrawCondition.None
                  && (_applicationTask?.IsCompleted ?? true))
         {
-            _retryAfterTimeout = false; // cleared here, not in the task, so the next frame doesn't start a second retry
+            _retriedHash = _cachedData.DataHash.Value; // set here, not in the task, so the next frame doesn't start a second retry
             Guid appData = Guid.NewGuid();
             Logger.LogDebug("[BASE-{appBase}] {this} is drawn again, retrying timed-out application", appData, this);
             _ = Task.Run(() => ApplyCharacterData(appData, _cachedData!, forceApplyCustomization: true));
