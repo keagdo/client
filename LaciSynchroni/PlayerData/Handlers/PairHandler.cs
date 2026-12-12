@@ -401,22 +401,49 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 
     private void DownloadAndApplyCharacter(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData)
     {
-        if (!updatedData.Any())
+        bool updateModdedPaths, updateManip;
+        CancellationToken downloadToken;
+        // Two pushes can arrive at once (hub thread and visibility check), so read, merge and replace the pending set atomically
+        lock (_pendingChangesLock)
         {
-            Logger.LogDebug("[BASE-{appBase}] Nothing to update for {obj}", applicationBase, this);
-            return;
+            // a newer push cancels the running download/application: carry over what it had not applied yet,
+            // since the diff above was taken against _cachedData, which does not contain it
+            if (_pendingChanges is { } pending)
+            {
+                foreach (var (kind, changes) in pending)
+                {
+                    if (updatedData.TryGetValue(kind, out var set)) set.UnionWith(changes);
+                    else updatedData[kind] = [.. changes];
+                }
+                var carried = pending.Where(p => p.Value.Count > 0).ToList();
+                if (carried.Count > 0)
+                {
+                    Logger.LogDebug("[BASE-{appBase}] Carrying over unapplied changes from a superseded application: {changes}", applicationBase,
+                        string.Join(", ", carried.Select(p => $"{p.Key}: {string.Join("/", p.Value)}")));
+                }
+            }
+
+            if (!updatedData.Any())
+            {
+                Logger.LogDebug("[BASE-{appBase}] Nothing to update for {obj}", applicationBase, this);
+                return;
+            }
+
+            updateModdedPaths = updatedData.Values.Any(v => v.Any(p => p == PlayerChanges.ModFiles));
+            updateManip = updatedData.Values.Any(v => v.Any(p => p == PlayerChanges.ModManip));
+
+            _downloadCancellationTokenSource = _downloadCancellationTokenSource?.CancelRecreate() ?? new CancellationTokenSource();
+            downloadToken = _downloadCancellationTokenSource.Token;
+            _pendingChanges = updatedData;
         }
-
-        var updateModdedPaths = updatedData.Values.Any(v => v.Any(p => p == PlayerChanges.ModFiles));
-        var updateManip = updatedData.Values.Any(v => v.Any(p => p == PlayerChanges.ModManip));
-
-        _downloadCancellationTokenSource = _downloadCancellationTokenSource?.CancelRecreate() ?? new CancellationTokenSource();
-        var downloadToken = _downloadCancellationTokenSource.Token;
 
         _ = DownloadAndApplyCharacterAsync(applicationBase, charaData, updatedData, updateModdedPaths, updateManip, downloadToken).ConfigureAwait(false);
     }
 
     private Task? _pairDownloadTask;
+    // changes of the latest started application, until it finishes
+    private Dictionary<ObjectKind, HashSet<PlayerChanges>>? _pendingChanges;
+    private readonly Lock _pendingChangesLock = new();
 
     private async Task DownloadAndApplyCharacterAsync(Guid applicationBase, CharacterData charaData, Dictionary<ObjectKind, HashSet<PlayerChanges>> updatedData,
         bool updateModdedPaths, bool updateManip, CancellationToken downloadToken)
@@ -536,6 +563,8 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             }
 
             _cachedData = charaData;
+            // only clear our own set; a newer application may already have replaced it
+            Interlocked.CompareExchange(ref _pendingChanges, null, updatedData);
 
             Logger.LogDebug("[{applicationId}] Application finished", _applicationId);
         }
