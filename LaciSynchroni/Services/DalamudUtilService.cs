@@ -52,6 +52,8 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     private string _lastGlobalBlockPlayer = string.Empty;
     private string _lastGlobalBlockReason = string.Empty;
     private uint _lastZone = 0;
+    private uint _lastWorld = 0;
+    private ushort _lastInstance = 0;
     private readonly Dictionary<string, (string Name, nint Address)> _playerCharas = new(StringComparer.Ordinal);
     private readonly List<string> _notUpdatedCharas = [];
     private bool _sentBetweenAreas = false;
@@ -626,6 +628,13 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
         _performanceCollector.LogPerformance(this, $"FrameworkOnUpdate", FrameworkOnUpdateInternal);
     }
 
+    /// <summary>The open-world instance number (0 outside instanced areas). Framework thread only.</summary>
+    private static unsafe ushort GetInstanceNumber()
+    {
+        var replayManager = ContentsReplayManager.Instance();
+        return replayManager != null ? replayManager->ZoneInitPacket.Instance : (ushort)0;
+    }
+
     private unsafe void FrameworkOnUpdateInternal()
     {
         if ((_objectTable.LocalPlayer?.IsDead ?? false) && _condition[ConditionFlag.BoundByDuty])
@@ -730,12 +739,18 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
             if (_condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51])
             {
                 var zone = _clientState.TerritoryType;
-                if (_lastZone != zone)
+                // a world visit or instance change keeps the territory, so compare those too (like PlayerSync);
+                // the player can be missing while loading, so world 0 means unknown, not changed
+                var world = _objectTable.LocalPlayer?.CurrentWorld.RowId ?? 0;
+                var instance = GetInstanceNumber();
+                if (_lastZone != zone || (world != 0 && _lastWorld != world) || _lastInstance != instance)
                 {
                     _lastZone = zone;
+                    if (world != 0) _lastWorld = world;
+                    _lastInstance = instance;
                     if (!_sentBetweenAreas)
                     {
-                        _logger.LogDebug("Zone switch start");
+                        _logger.LogDebug("Zone switch start (territory {zone}, world {world}, instance {instance})", zone, world, instance);
                         _sentBetweenAreas = true;
                         Mediator.Publish(new ZoneSwitchStartMessage());
                         Mediator.Publish(new HaltScanMessage(nameof(ConditionFlag.BetweenAreas)));
@@ -757,6 +772,15 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
             if (localPlayer != null)
             {
                 _classJobId = localPlayer.ClassJob.RowId;
+                // remember where we are while not loading, so the next loading screen has something to compare to
+                var currentWorld = localPlayer.CurrentWorld.RowId;
+                if (_lastWorld != 0 && _lastWorld != currentWorld)
+                    _logger.LogDebug("World changed from {old} to {new} without a zone switch", _lastWorld, currentWorld);
+                _lastWorld = currentWorld;
+                var currentInstance = GetInstanceNumber();
+                if (_lastInstance != currentInstance)
+                    _logger.LogDebug("Instance changed from {old} to {new} without a zone switch", _lastInstance, currentInstance);
+                _lastInstance = currentInstance;
             }
 
             if (!IsInCombatOrPerforming)
