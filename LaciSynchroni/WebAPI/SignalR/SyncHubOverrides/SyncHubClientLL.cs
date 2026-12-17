@@ -26,4 +26,16 @@ internal class SyncHubClientLL : SyncHubClient
             ApiVersion = 36;
         }
     }
+
+    // Lightless pushes for features Laci doesn't have (location sharing, Intoner layouts). Without a handler SignalR logs
+    // a warning and an error for each one; read them as plain objects and drop them. Signatures from ILightlessHub.
+    protected override void RegisterServiceHandlers()
+    {
+        Ignore("Client_SendLocationToClient", typeof(object), typeof(object)); // (LocationDto, DateTimeOffset)
+        Ignore("Client_IntonerLayoutCatalogChanged");
+        Ignore("Client_IntonerLayoutCatalogEntriesChanged", typeof(object)); // (List<IntonerLayoutActivationKeyDto>)
+    }
+
+    private void Ignore(string method, params Type[] parameters) =>
+        _connection!.On(method, parameters, static (_, _) => Task.CompletedTask, this);
 }

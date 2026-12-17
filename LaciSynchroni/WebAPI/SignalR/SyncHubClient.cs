@@ -464,6 +464,14 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
         OnUserReceiveCharacterData((dto) => _ = Client_UserReceiveCharacterData(dto));
     }
 
+    /// <summary>
+    /// Registers handlers for pushes only one service sends. Called once per hub connection, like
+    /// <see cref="RegisterUserReceiveCharacterData"/>.
+    /// </summary>
+    protected virtual void RegisterServiceHandlers()
+    {
+    }
+
     private void InitializeApiHooks()
     {
         if (_connection == null) return;
@@ -476,6 +484,7 @@ public partial class SyncHubClient : DisposableMediatorSubscriberBase, IServerHu
         OnUserSendOffline((dto) => _ = Client_UserSendOffline(dto));
         OnUserAddClientPair((dto) => _ = Client_UserAddClientPair(dto));
         if (!_initialized) RegisterUserReceiveCharacterData();
+        if (!_initialized) RegisterServiceHandlers();
         OnUserRemoveClientPair(dto => _ = Client_UserRemoveClientPair(dto));
         OnUserSendOnline(dto => _ = Client_UserSendOnline(dto));
         OnUserUpdateOtherPairPermissions(dto => _ = Client_UserUpdateOtherPairPermissions(dto));
