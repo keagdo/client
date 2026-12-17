@@ -656,13 +656,11 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
                             continue;
                         }
 
-                        // Runs every frame for every player around: skip the ContentId string and the name read when nothing changed.
+                        var charaName = ((GameObject*)chara.Address)->NameString;
+                        // Runs every frame for every player around: hash each ContentId once, it never changes
                         var cid = ((BattleChara*)chara.Address)->Character.ContentId;
                         if (!_cidHashes.TryGetValue(cid, out var hash))
                             _cidHashes[cid] = hash = GetHashedCIDFromPlayerPointer(chara.Address);
-                        var charaName = _playerCharas.TryGetValue(hash, out var known) && known.Address == chara.Address && !string.IsNullOrEmpty(known.Name)
-                            ? known.Name
-                            : ((GameObject*)chara.Address)->NameString;
                         if (!IsAnythingDrawing)
                             CheckCharacterForDrawing(chara.Address, charaName);
                         _notUpdatedCharas.Remove(hash);
