@@ -83,6 +83,14 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
 			_concurrentPairLockService.ReleaseRenderLock(PlayerNameHash, Pair.ServerIndex);
             IsVisible = false;
         });
+        // another server let go of this character: the data it kept us from applying can be applied now
+        Mediator.Subscribe<RenderLockReleasedMessage>(this, (msg) =>
+        {
+            if (!IsVisible || msg.ServerIndex == Pair.ServerIndex || !string.Equals(msg.PlayerNameHash, PlayerNameHash, StringComparison.Ordinal)
+                || Pair.LastReceivedCharacterData == null) return;
+            Logger.LogDebug("Render lock for {this} released by server {server}, applying the held data", this, msg.ServerIndex);
+            Pair.ApplyLastReceivedData(forced: true);
+        });
         Mediator.Subscribe<PenumbraInitializedMessage>(this, (_) =>
         {
             _penumbraCollection = _ipcManager.Penumbra.CreateTemporaryCollectionAsync(logger, Pair.UserData.UID).ConfigureAwait(false).GetAwaiter().GetResult();
@@ -256,10 +264,11 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
         SetUploading(isUploading: false);
         var name = PlayerName;
         Logger.LogDebug("Disposing {name} ({user})", name, Pair);
+        bool releasedLock = false;
         try
         {
             Guid applicationId = Guid.NewGuid();
-            _concurrentPairLockService.ReleaseRenderLock(PlayerNameHash, Pair.ServerIndex);
+            releasedLock = _concurrentPairLockService.ReleaseRenderLock(PlayerNameHash, Pair.ServerIndex);
             _applicationCancellationTokenSource?.CancelDispose();
             _applicationCancellationTokenSource = null;
             _downloadCancellationTokenSource?.CancelDispose();
@@ -316,6 +325,9 @@ public sealed class PairHandler : DisposableMediatorSubscriberBase
             PlayerName = null;
             _cachedData = null;
             Logger.LogDebug("Disposing {name} complete", name);
+            // only after the revert above, so it can't undo what another server applies next
+            if (releasedLock && !_lifetime.ApplicationStopping.IsCancellationRequested)
+                Mediator.Publish(new RenderLockReleasedMessage(PlayerNameHash, Pair.ServerIndex));
         }
     }
 
