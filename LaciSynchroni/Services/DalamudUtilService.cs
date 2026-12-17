@@ -159,17 +159,23 @@ public class DalamudUtilService : IHostedService, IMediatorSubscriber
     {
         var name = _hoveredPlayerName;
         _hoveredPlayerName = null;
-        // a row can miss reporting its hover for a frame or two (outline/focus flickered); end the hover only after 3 missed ticks
-        if (!string.IsNullOrEmpty(name)) _hoverMisses = 0;
-        else if (!endNow && _hoverAddr != nint.Zero && ++_hoverMisses <= 3) return;
         var addr = string.IsNullOrEmpty(name) || _clientState.IsPvP ? nint.Zero
             : _playerCharas.FirstOrDefault(f => string.Equals(f.Value.Name, name, StringComparison.Ordinal)).Value.Address;
+        // the player cache is refreshed after this runs, so it can be a tick behind: never take or keep an object that's gone
+        if (addr != nint.Zero && !_objectTable.Any(o => o.Address == addr)) addr = nint.Zero;
+        bool oldGone = _hoverAddr != nint.Zero && !_objectTable.Any(o => o.Address == _hoverAddr);
+        // a row can miss reporting its hover, or the player drop out of the cache, for a frame or two (outline/focus flickered):
+        // end the hover only after 3 missed ticks, at once if the player is gone
+        if (addr != nint.Zero) _hoverMisses = 0;
+        else if (!endNow && !oldGone && _hoverAddr != nint.Zero && ++_hoverMisses <= 3) return;
         if (addr == _hoverAddr) return;
+        if (addr == nint.Zero)
+            _logger.LogDebug("Hover ended: {why}", endNow ? "unloading" : oldGone ? "player gone" : string.IsNullOrEmpty(name) ? "row no longer hovered" : "player not found");
 
         var old = _hoverAddr;
         _hoverAddr = addr;
         // the old player may have left; leave the outline alone on your hard target, it's the game's own
-        if (old != nint.Zero && _targetManager.Target?.Address != old && _objectTable.Any(o => o.Address == old))
+        if (old != nint.Zero && !oldGone && _targetManager.Target?.Address != old)
             SetHoverOutline(old, false);
 
         if (addr == nint.Zero)
