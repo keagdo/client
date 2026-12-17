@@ -32,8 +32,12 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
     private readonly HashSet<string> _filtered = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _lastChange = new(StringComparer.Ordinal);
     private readonly Stopwatch _fpsWatch = Stopwatch.StartNew();
-    private int _frames;
-    private long _belowSince = -1, _aboveSince = -1, _nextStep;
+    private int _frames, _stepFrames;
+    private long _belowSince = -1, _aboveSince = -1, _nextStep, _stepStart = Environment.TickCount64;
+    // FPS averaged over the last check interval: one slow second isn't a reason to limit anyone
+    private float _stepFps;
+    // flap damping: FPS fell again soon after someone came back, so wait longer before the next one comes back
+    private long _lastRaise = -1, _lastLower = -1, _flapWaitMs;
     // how many players may show mods because of the FPS target; null = no FPS limit right now
     private int? _fpsAllowance;
     private bool? _windowActive;
@@ -67,12 +71,15 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
     private void CountFrame()
     {
         _frames++;
+        _stepFrames++;
         long ms = _fpsWatch.ElapsedMilliseconds;
         if (ms < 1000) return;
         if (ms > 2000)
         {
             // no frames counted for a while (loading screen, cutscene): not a real sample, and the arrival stutter isn't either
             _belowSince = _aboveSince = -1;
+            _stepFrames = 0;
+            _stepStart = Environment.TickCount64;
             _nextStep = Environment.TickCount64 + 2 * Math.Max(1, _configService.Current.DynamicCheckSeconds) * 1000L;
         }
         else
@@ -83,15 +90,25 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         _fpsWatch.Restart();
     }
 
-    private sealed record Candidate(Pair Pair, string Key, float Badness, bool Limited, AutoPauseEntry? PausedEntry);
+    // Drawing: the game is still loading their model (e.g. their last data is being applied); reverting them now can fail half-way
+    private sealed record Candidate(Pair Pair, string Key, float Badness, bool Limited, AutoPauseEntry? PausedEntry, bool Drawing = false);
 
     // Runs on the framework thread about once a second.
     private void Step()
     {
         var config = _configService.Current;
         long now = Environment.TickCount64;
-        if (now < _nextStep || _dalamudUtil.IsZoning || _dalamudUtil.IsInCutscene || _dalamudUtil.IsInGpose) return;
+        if (now < _nextStep) return;
+        if (_dalamudUtil.IsZoning || _dalamudUtil.IsInCutscene || _dalamudUtil.IsInGpose)
+        {
+            _stepFrames = 0;
+            _stepStart = now;
+            return;
+        }
         _nextStep = now + Math.Max(1, config.DynamicCheckSeconds) * 1000L;
+        _stepFps = _stepFrames * 1000f / Math.Max(1, now - _stepStart);
+        _stepFrames = 0;
+        _stepStart = now;
 
         var candidates = GetCandidates(config, now, out var mustLift, out var mustLiftWhy);
         LimitedCount = candidates.Count(c => c.Limited);
@@ -122,6 +139,8 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         Allowed = allowed;
 
         var worstActive = active.LastOrDefault(c => CanChange(c.Key, now, config));
+        // still being drawn: wait for the next check rather than limit someone else in their place
+        if (worstActive?.Drawing == true) worstActive = null;
         var bestLimited = limited.FirstOrDefault(c => CanChange(c.Key, now, config));
 
         if (allowed is int max && active.Count > max)
@@ -141,6 +160,8 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         }
     }
 
+    private const long FlapWindowMs = 2 * 60 * 1000, FlapWaitMs = 5 * 60 * 1000, MaxFlapWaitMs = 20 * 60 * 1000;
+
     private void UpdateFpsAllowance(PlayerPerformanceConfig config, long now, int activeCount, int limitedCount)
     {
         // the game caps the FPS of an inactive window: that's not a reason to filter anyone
@@ -156,7 +177,7 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         }
 
         long hold = Math.Max(1, config.DynamicCheckSeconds) * 1000L;
-        if (Fps < config.DynamicFpsTarget)
+        if (_stepFps < config.DynamicFpsTarget)
         {
             _aboveSince = -1;
             // nobody shown to take out: low FPS isn't caused by synced players, so don't lower the limit
@@ -166,6 +187,13 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
             {
                 _fpsAllowance = Math.Max(0, Math.Min(_fpsAllowance ?? activeCount, activeCount) - 1);
                 _belowSince = now;
+                if (_lastRaise >= 0 && now - _lastRaise < FlapWindowMs)
+                {
+                    _flapWaitMs = _flapWaitMs == 0 ? FlapWaitMs : Math.Min(_flapWaitMs * 2, MaxFlapWaitMs);
+                    Logger.LogDebug("Dynamic limits: FPS fell again {s:F0} s after someone came back, next one comes back in {wait:F0} s at the earliest",
+                        (now - _lastRaise) / 1000f, _flapWaitMs / 1000f);
+                }
+                _lastLower = now;
             }
         }
         else
@@ -174,10 +202,13 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
             if (_aboveSince < 0) _aboveSince = now;
             // above target + headroom for the minimum time brings one back; at a frame cap (e.g. 60 fps) the headroom
             // may never be reached, so staying at or above the target for twice that long does too
-            long wait = Math.Max(1, config.DynamicMinSwitchSeconds) * 1000L * (Fps >= config.DynamicFpsTarget + config.DynamicFpsHeadroom ? 1 : 2);
-            if (_fpsAllowance != null && now - _aboveSince >= wait)
+            long wait = Math.Max(1, config.DynamicMinSwitchSeconds) * 1000L * (_stepFps >= config.DynamicFpsTarget + config.DynamicFpsHeadroom ? 1 : 2);
+            // the last one who came back stuck: no more flap damping
+            if (_lastRaise > _lastLower && now - _lastRaise >= FlapWindowMs) _flapWaitMs = 0;
+            if (_fpsAllowance != null && now - _aboveSince >= Math.Max(wait, _flapWaitMs))
             {
                 _fpsAllowance++;
+                _lastRaise = now;
                 if (_fpsAllowance >= activeCount + limitedCount) _fpsAllowance = null;
                 _aboveSince = now;
             }
@@ -196,7 +227,7 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         {
             var chara = (Character*)address;
             var position = new Vector3(chara->GameObject.Position.X, chara->GameObject.Position.Y, chara->GameObject.Position.Z);
-            var candidate = new Candidate(pair, key, Badness(config, pair, pausedEntry, Vector3.Distance(cameraPos, position)), limited, pausedEntry);
+            var candidate = new Candidate(pair, key, Badness(config, pair, pausedEntry, Vector3.Distance(cameraPos, position)), limited, pausedEntry, IsBeingDrawn(chara));
             if (!IsExempt(config, pair, chara)) result.Add(candidate);
             else if (limited && lift == null && CanChange(key, now, config)) { lift = candidate; liftWhy = "exempt"; }
         }
@@ -237,6 +268,14 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
         return result;
     }
 
+    // same test as DalamudUtilService.CheckCharacterForDrawing
+    private static unsafe bool IsBeingDrawn(Character* chara)
+    {
+        var drawObj = (CharacterBase*)chara->GameObject.DrawObject;
+        return drawObj != null && ((ushort)chara->GameObject.RenderFlags == 0b100000000000
+            || drawObj->HasModelInSlotLoaded != 0 || drawObj->HasModelFilesInSlotLoaded != 0);
+    }
+
     private static unsafe bool IsCharacterExempt(PlayerPerformanceConfig config, Character* chara) =>
         (config.DynamicExemptParty && (chara->IsPartyMember || chara->IsAllianceMember))
         || (config.DynamicExemptFriends && chara->IsFriend);
@@ -270,9 +309,9 @@ public sealed class DynamicLimitService : DisposableMediatorSubscriberBase, IHos
     private void Limit(Candidate c, long now, PlayerPerformanceConfig config)
     {
         _lastChange[c.Key] = now;
-        Logger.LogDebug("Dynamic limits: limiting {uid} (score {badness:F1}, {fps:F0} fps)", c.Pair.UserData.AliasOrUID, c.Badness, Fps);
+        Logger.LogDebug("Dynamic limits: limiting {uid} (score {badness:F1}, {fps:F0} fps)", c.Pair.UserData.AliasOrUID, c.Badness, _stepFps);
         Mediator.Publish(new EventMessage(new Event(c.Pair.PlayerName, c.Pair.UserData, nameof(DynamicLimitService), EventSeverity.Informational,
-            $"Dynamic limits: {(config.FilterInsteadOfPausing ? "filtered" : "paused")} ({Fps:F0} fps)")));
+            $"Dynamic limits: {(config.FilterInsteadOfPausing ? "filtered" : "paused")} ({_stepFps:F0} fps)")));
 
         var entry = new AutoPauseEntry
         {
