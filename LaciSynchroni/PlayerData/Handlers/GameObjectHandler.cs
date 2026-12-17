@@ -220,8 +220,10 @@ public sealed class GameObjectHandler : DisposableMediatorSubscriberBase, IHighP
                 if (classJob != _classJob)
                 {
                     Logger.LogTrace("[{this}] classjob changed from {old} to {new}", this, _classJob, classJob);
+                    // 0 is "not read yet": for other players the first reading is no job change, and would leave a stray redraw for their next update
+                    var firstReading = _classJob == 0;
                     _classJob = classJob;
-                    Mediator.Publish(new ClassJobChangedMessage(this));
+                    if (_isOwnedObject || !firstReading) Mediator.Publish(new ClassJobChangedMessage(this));
                 }
 
                 equipDiff = CompareAndUpdateEquipByteData((byte*)&((Human*)DrawObjectAddress)->Head);
