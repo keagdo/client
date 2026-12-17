@@ -44,6 +44,9 @@ public class ZoneSyncConfigPS : ISyncConfiguration
     // Replaced, never changed in place (read from other threads).
     public List<uint> DeniedZones { get; set; } = [];
 
+    /// <summary>Seconds to wait after a zone change before joining, like PlayerSync's ZoneJoinDelayTime (5-30, default 10). Saved.</summary>
+    public int JoinDelaySeconds { get; set; } = 10;
+
     /// <summary>Zone list shows the per-zone table; off (the default) shows one allow/deny checkbox per tab.</summary>
     public bool DetailedZoneList { get; set; }
 

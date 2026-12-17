@@ -20,8 +20,10 @@ namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
 /// </summary>
 internal partial class SyncHubClientPS
 {
-    // PlayerSync's default ZoneJoinDelayTime; also keeps fast teleports from sending every zone on the way
-    private static readonly TimeSpan ZoneSyncDelay = TimeSpan.FromSeconds(10);
+    // PlayerSync's ZoneJoinDelayTime and its slider range; also keeps fast teleports from sending every zone on the way
+    internal const int MinJoinDelaySeconds = 5;
+    internal const int MaxJoinDelaySeconds = 30;
+    private TimeSpan ZoneSyncDelay => TimeSpan.FromSeconds(Math.Clamp(_zoneSyncConfig.Current.JoinDelaySeconds, MinJoinDelaySeconds, MaxJoinDelaySeconds));
     // PlayerSync's Constants.GroupZoneSyncPrefix: zone syncshell GIDs start with it
     internal const string ZoneGroupPrefix = "ZONE";
 
@@ -75,6 +77,7 @@ internal partial class SyncHubClientPS
         old?.Cancel();
         old?.Dispose();
 
+        Logger.LogDebug("[PS] Zone Sync: scheduled in {delay}s", ZoneSyncDelay.TotalSeconds);
         _ = ZoneSyncAfterDelayAsync(cts.Token);
     }
 
@@ -100,6 +103,7 @@ internal partial class SyncHubClientPS
         catch (OperationCanceledException)
         {
             // a newer zone change or the toggle took over
+            Logger.LogDebug("[PS] Zone Sync: scheduled join cancelled");
         }
         catch (Exception ex)
         {
@@ -109,15 +113,24 @@ internal partial class SyncHubClientPS
 
     private async Task SendZoneJoinAsync(CancellationToken token)
     {
-        if (!IsConnected || !ZoneSyncEnabled) return;
+        if (!IsConnected || !ZoneSyncEnabled)
+        {
+            Logger.LogDebug("[PS] Zone Sync: skipped (connected {connected}, enabled {enabled})", IsConnected, ZoneSyncEnabled);
+            return;
+        }
 
+        Logger.LogDebug("[PS] Zone Sync: reading location");
         var (location, instance, inDuty, inPvP, isZoning, dataCenter) = await _zoneSyncDalamudUtil.RunOnFrameworkThread(() =>
             (_zoneSyncDalamudUtil.GetMapData(), GetInstanceNumber(), _zoneSyncDalamudUtil.IsBoundByDuty,
              _zoneSyncDalamudUtil.IsPvPExcludingDen, _zoneSyncDalamudUtil.IsZoning,
              _zoneSyncDalamudUtil.GetPlayerCharacter()?.CurrentWorld.ValueNullable?.DataCenter.RowId ?? 0)).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
 
-        if (isZoning) return; // another zone change is under way and will schedule its own join
+        if (isZoning) // another zone change is under way and will schedule its own join
+        {
+            Logger.LogDebug("[PS] Zone Sync: skipped, still zoning (territory {territory})", location.TerritoryId);
+            return;
+        }
 
         // Each check below means: not sure the location is right and allowed, so send nothing
         string? skipReason = null;

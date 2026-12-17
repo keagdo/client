@@ -1,5 +1,6 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
+using Dalamud.Interface.Utility;
 using LaciSynchroni.Services.Mediator;
 using LaciSynchroni.Services.ServerConfiguration;
 using LaciSynchroni.WebAPI;
@@ -47,6 +48,16 @@ internal sealed class ZoneSyncSettingsPS : IServerSettingsSection
             + "Sends your current location (world, zone, housing ward and plot, instance) to this service after each zone change." + Environment.NewLine
             + "In duties and PvP, everyone on your data center in the same instance shares one syncshell, as in PlayerSync." + Environment.NewLine
             + "Not in areas PlayerSync's zone list doesn't allow.");
+
+        var delay = _zoneSyncConfig.Current.JoinDelaySeconds;
+        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+        if (ImGui.SliderInt("Join delay (seconds)", ref delay, SyncHubClientPS.MinJoinDelaySeconds, SyncHubClientPS.MaxJoinDelaySeconds))
+        {
+            _zoneSyncConfig.Current.JoinDelaySeconds = delay;
+            _zoneSyncConfig.Save();
+        }
+        _uiShared.DrawHelpText("How long to wait after arriving in a zone before joining its syncshell. Applies to all PlayerSync servers." + UiSharedService.TooltipSeparator
+            + "Raise it if players don't load properly after zoning; too low may not give your PC time to unload and load the players around you.");
 
         ImGui.Dummy(new System.Numerics.Vector2(5));
         ImGui.TextUnformatted($"Denied zones: {_zoneSyncConfig.Current.DeniedZones.Count}. Right-click the Zone Sync button in the main window to edit them.");
