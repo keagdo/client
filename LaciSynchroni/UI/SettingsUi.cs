@@ -1235,11 +1235,25 @@ public class SettingsUi : WindowMediatorSubscriberBase
         }
         ImGui.Dummy(new Vector2(10));
         _uiShared.BigText("Auto pause exceptions");
-        int[] allowDurations = [15, 30, 60, 120, 240];
+        int[] allowDurations = [15, 30, 60, 120, 240, 0]; // 0 = "Custom...", the minutes box below
         ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-        _uiShared.DrawCombo("\"Allow for\" duration", allowDurations, PlayerPerformanceService.FormatMinutes,
-            m => { perf.AllowForMinutes = m; _playerPerformanceConfigService.Save(); }, perf.AllowForMinutes);
-        _uiShared.DrawHelpText("\"Allow for\" (clock button on an auto-paused player, or their menu) unpauses that player and doesn't auto pause them again for this long.");
+        var allowChoice = _uiShared.DrawCombo("\"Allow for\" duration", allowDurations,
+            m => m == 0 ? "Custom..." : PlayerPerformanceService.FormatMinutes(m),
+            m => { if (m == 0) return; perf.AllowForMinutes = m; _playerPerformanceConfigService.Save(); },
+            Array.IndexOf(allowDurations, perf.AllowForMinutes) >= 0 ? perf.AllowForMinutes : 0);
+        _uiShared.DrawHelpText("\"Allow for\" (clock button on an auto-paused player, or their menu) unpauses that player and doesn't auto pause them again for this long." + Environment.NewLine
+            + "Changing this doesn't change players you've already allowed: their end time was fixed when you clicked.");
+        if (allowChoice == 0)
+        {
+            var allowMinutes = perf.AllowForMinutes;
+            ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
+            if (ImGui.InputInt("minutes##allowFor", ref allowMinutes))
+            {
+                perf.AllowForMinutes = Math.Clamp(allowMinutes, 1, 1440);
+                _playerPerformanceConfigService.Save();
+            }
+            _uiShared.DrawHelpText("Any length from 1 minute to 24 hours.");
+        }
         int[] graceDurations = [0, 5, 15, 30, 60];
         ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
         _uiShared.DrawCombo("Grace period after unpausing by hand", graceDurations,
