@@ -9,9 +9,6 @@ namespace LaciSynchroni.WebAPI.SignalR.SyncHubOverrides;
 // (MareSynchronos.API.Dto.User.UserPairRequestDto and MareSynchronos.API.Dto.Group.GroupJoinInviteDto).
 
 [MessagePackObject(keyAsPropertyName: true)]
-public record UserPairRequestDtoPS(string? RequestTargetIdent = null, UserData? UserData = null);
-
-[MessagePackObject(keyAsPropertyName: true)]
 public record UserPairRequestFullDtoPS(UserData Requestor, string RequestorIdent, UserData RequestTarget, string RequestTargetIdent);
 
 [MessagePackObject(keyAsPropertyName: true)]
