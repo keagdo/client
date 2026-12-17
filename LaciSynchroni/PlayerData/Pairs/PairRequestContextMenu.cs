@@ -51,8 +51,11 @@ public sealed class PairRequestContextMenu(ILogger<PairRequestContextMenu> logge
         foreach (var serverIndex in apiController.ConnectedServerIndexes)
         {
             if (!apiController.CanSendPairRequestByIdent(serverIndex)) continue;
-            if (pairManager.DirectPairs.Exists(p => p.ServerIndex == serverIndex && p.IndividualPairStatus == IndividualPairStatus.Bidirectional
-                && string.Equals(p.Ident, hashedCid, StringComparison.Ordinal))) continue;
+            var known = pairManager.PairsWithGroups.Keys.Where(p => p.ServerIndex == serverIndex && string.Equals(p.Ident, hashedCid, StringComparison.Ordinal)).ToList();
+            // like Lightless: any direct pair, one-sided too, already exists (syncshell-only pairs still get the entry)
+            if (known.Exists(p => p.IndividualPairStatus != IndividualPairStatus.None)) continue;
+            logger.LogDebug("Adding pair request entry on server {server} for {name} (known as: {known})", serverIndex, playerName,
+                known.Count == 0 ? "not paired" : string.Join(", ", known.Select(p => $"{p.UserData.AliasOrUID} {p.IndividualPairStatus}")));
 
             var serverName = serverManager.GetServerNameByIndex(serverIndex);
             args.AddMenuItem(new MenuItem()
